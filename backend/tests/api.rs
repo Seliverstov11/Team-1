@@ -529,3 +529,144 @@ async fn сообщить_о_поступлении() {
     assert_eq!(t.get("/api/restock", Some(&owner)).await.1.as_array().unwrap().len(), 0, "в «ждут» больше нет");
     assert_eq!(t.get("/api/restock?status=all", Some(&owner)).await.1.as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn чат_поддержки_гость_клиент_и_crm() {
+    let t = setup().await;
+    let owner = t.login("owner").await;
+    let manager = t.login("dana").await;
+    let sklad = t.login("sklad").await;
+
+    // 1. Гость получает диалог и случайный токен
+    let (s, d) = t.get("/api/support/dialog", None).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    let token = d["token"].as_str().unwrap().to_string();
+    let dialog_id = d["id"].as_str().unwrap().to_string();
+    assert_eq!(d["status"], "open");
+    assert_eq!(d["unread_count"], 0);
+
+    // 2. Первое сообщение гостя без имени и телефона — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "Привет" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Первое сообщение с некорректным телефоном — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "Привет", "name": "Айгуль", "phone": "123" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Сообщение длиннее 2000 символов — ошибка
+    let long_text = "а".repeat(2001);
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": long_text, "name": "Айгуль", "phone": "+7 701 111 22 33" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Пустое сообщение — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "   ", "name": "Айгуль", "phone": "+7 701 111 22 33" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Первое корректное сообщение от гостя
+    let (s, msg1) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "Здравствуйте! Подскажите по наличию формы для выпечки",
+        "name": "Айгуль",
+        "phone": "+7 (701) 111-22-33"
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{msg1}");
+    let msg1_id = msg1["id"].as_str().unwrap().to_string();
+    assert_eq!(msg1["sender_type"], "client");
+    assert_eq!(msg1["sender_name"], "Айгуль");
+
+    // Второе сообщение гостя уже не требует повторного ввода имени и телефона
+    let (s, msg2) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "И есть ли доставка в Алматы?"
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{msg2}");
+
+    // 3. CRM: кладовщику доступ запрещён (403), менеджеру и владельцу разрешён
+    assert_eq!(t.get("/api/support/dialogs", Some(&sklad)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/support/summary", Some(&sklad)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/support/dialogs", None).await.0, StatusCode::UNAUTHORIZED);
+
+    // Владелец видит диалог с непрочитанными сообщениями
+    let (s, summary) = t.get("/api/support/summary", Some(&owner)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(summary["unread_dialogs"], 1);
+
+    let (s, dialogs) = t.get("/api/support/dialogs", Some(&manager)).await;
+    assert_eq!(s, StatusCode::OK);
+    let d_arr = dialogs.as_array().unwrap();
+    assert_eq!(d_arr.len(), 1);
+    assert_eq!(d_arr[0]["id"], dialog_id);
+    assert_eq!(d_arr[0]["client_name"], "Айгуль");
+    assert_eq!(d_arr[0]["client_phone"], "+7 (701) 111-22-33");
+    assert_eq!(d_arr[0]["unread_count"], 2);
+
+    // Менеджер открывает сообщения диалога — сообщения помечаются прочитанными
+    let (s, msgs) = t.get(&format!("/api/support/dialogs/{dialog_id}/messages"), Some(&manager)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(msgs.as_array().unwrap().len(), 2);
+
+    // Теперь в summary непрочитанных диалогов 0
+    let (_, summary2) = t.get("/api/support/summary", Some(&owner)).await;
+    assert_eq!(summary2["unread_dialogs"], 0);
+
+    // 4. Менеджер отвечает в чат
+    let (s, reply) = t.post(&format!("/api/support/dialogs/{dialog_id}/messages"), Some(&manager), json!({
+        "text": "Добрый день! Да, формы в наличии, доставка курьером 1-2 дня."
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{reply}");
+    assert_eq!(reply["sender_type"], "staff");
+
+    // 5. Покупатель проверяет unread (легкий опрос)
+    let (s, unread) = t.get(&format!("/api/support/unread?token={token}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(unread["has_unread"], true);
+    assert_eq!(unread["unread_count"], 1);
+
+    // Покупатель дозагружает сообщения с after=msg1_id
+    let (s, new_msgs) = t.get(&format!("/api/support/messages?token={token}&after={msg1_id}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let nm_arr = new_msgs.as_array().unwrap();
+    assert_eq!(nm_arr.len(), 2); // msg2 и reply
+
+    // После загрузки сообщений отметка прочтения клиентом снимает unread
+    let (_, unread_after) = t.get(&format!("/api/support/unread?token={token}"), None).await;
+    assert_eq!(unread_after["has_unread"], false);
+
+    // 6. Менеджер закрывает диалог
+    let (s, close_res) = t.post(&format!("/api/support/dialogs/{dialog_id}/close"), Some(&manager), json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{close_res}");
+    assert_eq!(close_res["status"], "closed");
+
+    // 7. Проверка rate limit: отправка 10 сообщений, 11-е даёт 429
+    for i in 1..=8 {
+        let (s, _) = t.post("/api/support/messages", None, json!({
+            "token": token,
+            "text": format!("Быстрое сообщение {i}")
+        })).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Сейчас в этой минуте уже msg1 + msg2 + 8 сообщений = 10 сообщений!
+    let (s, err) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "11-е сообщение должно быть ограничено"
+    })).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{err}");
+
+    // 8. Авторизованный покупатель: создаёт диалог сразу под своим аккаунтом
+    let (_, reg) = t.post("/api/auth/client/register", None, json!({
+        "name": "Бауржан",
+        "phone": "+7 705 999 88 77",
+        "password": "Password123"
+    })).await;
+    let client_token = reg["token"].as_str().unwrap();
+
+    let (s, c_dialog) = t.get("/api/support/dialog", Some(client_token)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(c_dialog["guest_name"], "Бауржан");
+
+    let (s, c_msg) = t.post("/api/support/messages", Some(client_token), json!({
+        "text": "Вопрос от постоянного клиента"
+    })).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(c_msg["sender_name"], "Бауржан");
+}

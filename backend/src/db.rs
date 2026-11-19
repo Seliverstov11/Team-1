@@ -89,6 +89,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("007_seed_sample", include_str!("../migrations/007_seed_sample.sql")),
     ("008_search_text", include_str!("../migrations/008_search_text.sql")),
     ("010_sync_and_restock", include_str!("../migrations/010_sync_and_restock.sql")),
+    ("011_support_chat", include_str!("../migrations/011_support_chat.sql")),
 ];
 
 async fn migrate(db: &libsql::Database) -> anyhow::Result<()> {
