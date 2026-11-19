@@ -81,6 +81,7 @@ const NAV = [
   { group: 'Продажи', page: 'home', href: '/crm/', label: 'Сводка', icon: 'home', roles: OFFICE },
   { group: 'Продажи', page: 'orders', href: '/crm/orders.html', label: 'Заказы', icon: 'orders', badge: 'new', roles: OFFICE },
   { group: 'Продажи', page: 'clients', href: '/crm/clients.html', label: 'Клиенты', icon: 'clients', roles: OFFICE },
+  { group: 'Продажи', page: 'support', href: '/crm/support.html', label: 'Поддержка', icon: 'support', badge: 'support', roles: OFFICE },
   { group: 'Склад', page: 'stock', href: '/crm/stock.html', label: 'Остатки и полки', short: 'Остатки', icon: 'stock', badge: 'low', roles: ['admin', 'manager', 'warehouse'] },
   { group: 'Склад', page: 'picking', href: '/crm/picking.html', label: 'Сборка и выдача', short: 'Сборка', icon: 'picking', badge: 'queue', roles: ['admin', 'warehouse'] },
   { group: 'Магазин', page: 'catalog', href: '/crm/catalog.html', label: 'Каталог и цены', short: 'Каталог', icon: 'catalog', roles: ['admin'] },
@@ -98,6 +99,7 @@ const ICONS = {
   home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
   orders: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   clients: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21c.8-3.6 3.6-6 7-6s6.2 2.4 7 6M16 3.5a4 4 0 0 1 0 7M18.5 15c1.8.9 3 2.9 3.5 6',
+  support: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
   stock: 'M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10',
   catalog: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7',
   picking: 'M9 4h6v3H9zM7 5.5H5V21h14V5.5h-2M8.5 13l2.5 2.5 4.5-5',
@@ -199,6 +201,7 @@ document.addEventListener('alpine:init', () => {
     sections: [],
     stockById: new Map(),
     productById: new Map(),
+    supportUnread: 0,
 
     async init() {
       if (this.page === 'login') { this.ready = true; return }
@@ -218,6 +221,8 @@ document.addEventListener('alpine:init', () => {
         this.orders = orders
         this.setStock(stock)
         this.setProducts(products)
+        this.refreshSupportSummary()
+        setInterval(() => this.refreshSupportSummary(), 10000)
       } catch (e) {
         console.error(e)
         if (e.status !== 401) this.error = `Не удалось загрузить данные: ${e.message}`
@@ -235,6 +240,16 @@ document.addEventListener('alpine:init', () => {
     },
     async refreshOrders() { this.orders = await api.allOrders() },
     async refreshStock() { this.setStock(await api.stock()) },
+    async refreshSupportSummary() {
+      if (!this.can('office')) return
+      try {
+        const s = await api.crmSupportSummary()
+        this.supportUnread = s.unread_dialogs
+      } catch {}
+    },
+    get moreBadge() {
+      return this.moreItems.reduce((acc, i) => acc + (i.badge ? (this.badge(i.badge) || 0) : 0), 0)
+    },
     // Заказ изменился (сервер вернул новую версию) — подменить в списке
     putOrder(o) {
       const { items, events, client_orders, ...brief } = o
@@ -289,6 +304,7 @@ document.addEventListener('alpine:init', () => {
       if (kind === 'new') return this.orders.filter(o => o.status === 'new').length
       if (kind === 'queue') return this.orders.filter(o => o.status === 'confirmed' || o.status === 'assembled').length
       if (kind === 'low') return this.stock.filter(s => s.low_stock).length
+      if (kind === 'support') return this.supportUnread
       return 0
     },
 
@@ -1297,6 +1313,120 @@ document.addEventListener('alpine:init', () => {
       } catch (e) {
         this.$store.crm.notify(e.message)
       }
+    },
+  }))
+
+  Alpine.data('crmSupport', () => ({
+    dialogs: [],
+    selectedId: null,
+    messages: [],
+    replyText: '',
+    loading: true,
+    loadingMessages: false,
+    sending: false,
+    closing: false,
+    error: null,
+    statusFilter: 'all',
+    q: '',
+    pollTimer: null,
+
+    async init() {
+      await this.loadDialogs()
+      this.pollTimer = setInterval(() => this.poll(), 5000)
+      window.addEventListener('beforeunload', () => clearInterval(this.pollTimer))
+    },
+    get selectedDialog() {
+      return this.dialogs.find(d => d.id === this.selectedId) || null
+    },
+    get filteredDialogs() {
+      let list = this.dialogs
+      if (this.statusFilter === 'open') list = list.filter(d => d.status === 'open')
+      if (this.statusFilter === 'closed') list = list.filter(d => d.status === 'closed')
+      if (this.q.trim()) {
+        const q = this.q.trim().toLowerCase()
+        list = list.filter(d => (d.client_name || '').toLowerCase().includes(q) || (d.client_phone || '').includes(q))
+      }
+      return list
+    },
+    async loadDialogs() {
+      try {
+        this.dialogs = await api.crmSupportDialogs()
+        this.error = null
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.loading = false
+      }
+    },
+    async selectDialog(id) {
+      this.selectedId = id
+      if (!id) {
+        this.messages = []
+        return
+      }
+      this.loadingMessages = true
+      try {
+        this.messages = await api.crmSupportMessages(id)
+        const d = this.dialogs.find(x => x.id === id)
+        if (d) d.unread_count = 0
+        Alpine.store('crm').refreshSupportSummary()
+        this.scrollBottom()
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.loadingMessages = false
+      }
+    },
+    async poll() {
+      try {
+        const updated = await api.crmSupportDialogs()
+        this.dialogs = updated
+        if (this.selectedId) {
+          this.messages = await api.crmSupportMessages(this.selectedId)
+          const d = this.dialogs.find(x => x.id === this.selectedId)
+          if (d) d.unread_count = 0
+          this.scrollBottom()
+        }
+        Alpine.store('crm').refreshSupportSummary()
+      } catch (e) {
+        console.warn('support poll error', e)
+      }
+    },
+    async sendReply() {
+      const text = this.replyText.trim()
+      if (!text || !this.selectedId) return
+      this.sending = true
+      try {
+        const msg = await api.crmReplySupport(this.selectedId, text)
+        this.replyText = ''
+        this.messages.push(msg)
+        this.scrollBottom()
+        await this.poll()
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.sending = false
+      }
+    },
+    async closeDialog() {
+      if (!this.selectedId) return
+      this.closing = true
+      try {
+        await api.crmCloseSupport(this.selectedId)
+        const d = this.dialogs.find(x => x.id === this.selectedId)
+        if (d) d.status = 'closed'
+        await this.poll()
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.closing = false
+      }
+    },
+    scrollBottom() {
+      requestAnimationFrame(() => {
+        const el = document.getElementById('crm-messages-container')
+        if (el) el.scrollTop = el.scrollHeight
+      })
     },
   }))
 })

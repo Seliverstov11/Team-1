@@ -277,6 +277,149 @@ document.addEventListener('alpine:init', () => {
     },
   })
 
+  // ---------------------------------------------------------------- чат поддержки
+  const SUPPORT_TOKEN_KEY = 'bakeloom.support.token.v1'
+  Alpine.store('support', {
+    open: false,
+    token: (() => {
+      try { return localStorage.getItem(SUPPORT_TOKEN_KEY) || null } catch { return null }
+    })(),
+    dialog: null,
+    messages: [],
+    input: '',
+    guestForm: { name: '', phone: '' },
+    needsGuestInfo: false,
+    hasUnread: false,
+    unreadCount: 0,
+    loading: false,
+    sending: false,
+    error: null,
+    pollTimer: null,
+    lightTimer: null,
+
+    async init() {
+      this.checkUnread()
+      this.lightTimer = setInterval(() => {
+        if (!this.open) this.checkUnread()
+      }, 30000)
+    },
+    async checkUnread() {
+      try {
+        const res = await api.supportUnread(this.token)
+        this.hasUnread = Boolean(res?.has_unread)
+        this.unreadCount = res?.unread_count || 0
+      } catch {}
+    },
+    toggle() {
+      this.open = !this.open
+      if (this.open) {
+        this.onOpen()
+      } else {
+        this.onClose()
+      }
+    },
+    async onOpen() {
+      this.hasUnread = false
+      this.unreadCount = 0
+      await this.load()
+      clearInterval(this.pollTimer)
+      this.pollTimer = setInterval(() => this.poll(), 5000)
+    },
+    onClose() {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    },
+    async load() {
+      this.loading = true
+      this.error = null
+      try {
+        const d = await api.supportDialog(this.token)
+        this.dialog = d
+        this.token = d.token
+        try { localStorage.setItem(SUPPORT_TOKEN_KEY, d.token) } catch {}
+
+        const me = Alpine.store('account')?.me
+        if (me) {
+          this.needsGuestInfo = false
+        } else {
+          this.needsGuestInfo = !d.guest_name || !d.guest_phone
+        }
+
+        this.messages = await api.supportMessages(this.token)
+        this.scrollBottom()
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.loading = false
+      }
+    },
+    async poll() {
+      if (!this.open) return
+      try {
+        if (this.messages.length) {
+          const last = this.messages[this.messages.length - 1]
+          const newMsgs = await api.supportMessages(this.token, last.id)
+          if (newMsgs?.length) {
+            const existingIds = new Set(this.messages.map(m => m.id))
+            const toAdd = newMsgs.filter(m => !existingIds.has(m.id))
+            if (toAdd.length) {
+              this.messages.push(...toAdd)
+              this.scrollBottom()
+            }
+          }
+        } else {
+          this.messages = await api.supportMessages(this.token)
+          if (this.messages.length) this.scrollBottom()
+        }
+      } catch {}
+    },
+    async send() {
+      const text = this.input.trim()
+      if (!text) return
+      if (text.length > 2000) {
+        this.error = 'Сообщение не должно превышать 2000 символов'
+        return
+      }
+      if (this.needsGuestInfo) {
+        if (!this.guestForm.name.trim()) {
+          this.error = 'Укажите ваше имя'
+          return
+        }
+        if (!this.guestForm.phone.trim()) {
+          this.error = 'Укажите номер телефона'
+          return
+        }
+      }
+      this.sending = true
+      this.error = null
+      try {
+        const body = {
+          token: this.token,
+          text,
+          name: this.needsGuestInfo ? this.guestForm.name.trim() : undefined,
+          phone: this.needsGuestInfo ? formatPhone(this.guestForm.phone.trim()) : undefined,
+        }
+        const msg = await api.sendSupportMessage(body)
+        this.input = ''
+        if (this.needsGuestInfo) {
+          this.needsGuestInfo = false
+        }
+        this.messages.push(msg)
+        this.scrollBottom()
+      } catch (e) {
+        this.error = e.message
+      } finally {
+        this.sending = false
+      }
+    },
+    scrollBottom() {
+      requestAnimationFrame(() => {
+        const el = document.getElementById('chat-messages-container')
+        if (el) el.scrollTop = el.scrollHeight
+      })
+    },
+  })
+
   // Покупатель: вход по телефону и паролю (/api/auth/client/login), профиль — /api/me.
   // Адрес доставки по умолчанию сервер не хранит — он остаётся в браузере.
   const storedMe = () => (session.get()?.kind === 'client' ? persisted(ME_KEY, null) : null)

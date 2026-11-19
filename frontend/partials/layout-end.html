@@ -129,52 +129,91 @@
 </a>
 
 <!-- ===================== Чат поддержки ===================== -->
-<div x-data="{ open: false }" @keydown.escape.window="open = false" class="z-40">
+<div x-data @keydown.escape.window="$store.support.open && $store.support.toggle()" class="z-40">
   <!-- Всплывающая панель поддержки -->
-  <div x-show="open" x-cloak x-transition:enter="transition duration-200 ease-out"
+  <div x-show="$store.support.open" x-cloak x-transition:enter="transition duration-200 ease-out"
        x-transition:enter-start="opacity-0 translate-y-3 scale-95"
        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
        x-transition:leave="transition duration-150 ease-in"
        x-transition:leave-start="opacity-100 translate-y-0 scale-100"
        x-transition:leave-end="opacity-0 translate-y-3 scale-95"
-       @click.outside="open = false"
-       class="fixed right-3 z-50 w-[min(20rem,calc(100vw-1.5rem))] rounded-card border border-line bg-surface p-5 shadow-lift lg:right-6"
+       @click.outside="$store.support.open && $store.support.toggle()"
+       class="fixed right-3 z-50 w-[min(24rem,calc(100vw-1.5rem))] max-h-[min(38rem,calc(100dvh-7rem))] flex flex-col rounded-card border border-line bg-surface p-4 sm:p-5 shadow-lift lg:right-6"
        :class="['cart', 'checkout'].includes($store.ui?.page) ? 'bottom-[calc(11.5rem+env(safe-area-inset-bottom))] lg:bottom-20' : 'bottom-[calc(8rem+env(safe-area-inset-bottom))] lg:bottom-20'"
        role="dialog" aria-labelledby="support-title" aria-modal="true">
-    <div class="flex items-start justify-between gap-3 border-b border-line pb-3">
+    
+    <!-- Шапка панели -->
+    <div class="flex items-start justify-between gap-3 border-b border-line pb-3 shrink-0">
       <div>
         <p class="eyebrow">Служба заботы</p>
         <h2 id="support-title" class="font-heading text-lg font-medium text-ink">Поддержка BAKELOOM</h2>
       </div>
-      <button type="button" class="grid size-8 place-items-center rounded-full text-ink-muted transition hover:bg-brand-light hover:text-ink" @click="open = false" aria-label="Закрыть">
+      <button type="button" class="grid size-8 place-items-center rounded-full text-ink-muted transition hover:bg-brand-light hover:text-ink" @click="$store.support.toggle()" aria-label="Закрыть">
         <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
 
-    <div class="mt-3.5 space-y-3 text-xs font-light text-ink">
-      <p class="text-[0.8125rem] leading-relaxed">Здравствуйте! Ответим на любые вопросы о товарах, доставке и оформлении заказа.</p>
+    <!-- Область сообщений -->
+    <div id="chat-messages-container" class="my-3 flex-1 overflow-y-auto space-y-2.5 min-h-[160px] max-h-[260px] p-2.5 rounded-xl bg-brand-light/40 border border-line/60 pr-1">
+      <div x-show="$store.support.loading" class="py-8 text-center text-xs text-ink-muted">Загружаем сообщения…</div>
       
-      <div class="rounded-xl bg-brand-light p-3 space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-ink-muted">Режим работы:</span>
-          <span class="font-medium" x-text="$store.contacts.hours"></span>
-        </div>
-        <div class="flex items-center justify-between gap-2" x-show="$store.contacts.phone">
-          <span class="text-ink-muted">Телефон:</span>
-          <a :href="$store.contacts.tel" class="font-medium hover:text-brand-gold" x-text="$store.contacts.phoneText"></a>
-        </div>
+      <div x-show="!$store.support.loading && !$store.support.messages.length" class="py-6 text-center text-xs text-ink-muted space-y-1">
+        <p class="font-medium text-ink">Здравствуйте!</p>
+        <p>Напишите нам — ответим на любые вопросы о товарах и заказах.</p>
       </div>
 
-      <a :href="$store.contacts.chat" target="_blank" rel="noopener"
-         class="btn-primary mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-control bg-[#25D366] text-surface transition hover:bg-[#1EBE5D] border-transparent font-medium">
-        <svg class="size-4 shrink-0 fill-current" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
-        <span>Написать в WhatsApp</span>
-      </a>
+      <template x-for="m in $store.support.messages" :key="m.id">
+        <div class="flex flex-col" :class="m.sender_type === 'client' ? 'items-end' : 'items-start'">
+          <div class="flex items-center gap-1.5 text-[0.625rem] text-ink-muted mb-0.5 px-1">
+            <span class="font-medium" x-text="m.sender_name"></span>
+            <span x-text="new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })"></span>
+          </div>
+          <!-- ЭКРАНИРОВАНИЕ: x-text гарантирует отсутствие XSS -->
+          <div class="max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed"
+               :class="m.sender_type === 'client' ? 'bg-brand-dark text-brand-light rounded-tr-xs' : 'bg-surface text-ink border border-line rounded-tl-xs shadow-xs'">
+            <p class="whitespace-pre-wrap break-words" x-text="m.text"></p>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Форма отправки сообщения -->
+    <div class="space-y-2 shrink-0">
+      <!-- Имя и телефон для гостя при первом сообщении -->
+      <template x-if="$store.support.needsGuestInfo">
+        <div class="grid grid-cols-2 gap-2">
+          <input type="text" x-model="$store.support.guestForm.name" placeholder="Ваше имя *"
+                 class="field !text-xs !h-9 !py-1" aria-label="Имя" />
+          <input type="tel" x-model="$store.support.guestForm.phone"
+                 @input="$store.support.guestForm.phone = $store.fmt.phone($store.support.guestForm.phone)"
+                 placeholder="+7 (7XX) XXX-XX-XX *" class="field !text-xs !h-9 !py-1" aria-label="Телефон" />
+        </div>
+      </template>
+
+      <form @submit.prevent="$store.support.send()" class="flex gap-2">
+        <input type="text" x-model="$store.support.input" maxlength="2000"
+               placeholder="Ваш вопрос..." class="field !text-xs !h-10 flex-1" aria-label="Текст вопроса" />
+        <button type="submit" :disabled="$store.support.sending || !$store.support.input.trim()"
+                class="btn-primary !h-10 !px-3.5 !text-xs shrink-0">
+          <span x-text="$store.support.sending ? '…' : 'Отправить'"></span>
+        </button>
+      </form>
+
+      <p x-show="$store.support.error" x-text="$store.support.error" class="text-xs text-error mt-1"></p>
+
+      <!-- Запасной канал — кнопка WhatsApp -->
+      <div class="pt-1 border-t border-line">
+        <a :href="$store.contacts.chat" target="_blank" rel="noopener"
+           class="flex h-9 w-full items-center justify-center gap-2 rounded-control bg-[#25D366]/10 text-[#128C7E] transition hover:bg-[#25D366]/20 text-xs font-medium">
+          <svg class="size-3.5 shrink-0 fill-current" viewBox="0 0 24 24"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0 0 12.04 2z"/></svg>
+          <span>Написать в WhatsApp</span>
+        </a>
+      </div>
     </div>
   </div>
 
-  <!-- Плавающая кнопка «Поддержка» -->
-  <button type="button" @click="open = !open" :aria-expanded="open"
+  <!-- Плавающая кнопка «Поддержка» с точкой-индикатором новых ответов -->
+  <button type="button" @click="$store.support.toggle()" :aria-expanded="$store.support.open"
           id="support-toggle"
           class="support-btn caps fixed right-3 z-40 inline-flex items-center justify-center border border-brand-gold/60 bg-surface/95 shadow-lift backdrop-blur transition hover:border-brand-gold hover:bg-surface text-ink
                  max-sm:size-[52px] max-sm:rounded-full max-sm:p-0
@@ -182,9 +221,13 @@
                  lg:right-6 lg:bottom-6"
           :class="['cart', 'checkout'].includes($store.ui?.page) ? 'max-sm:hidden bottom-[calc(8rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))]'"
           aria-label="Поддержка">
-    <svg class="size-6 shrink-0 text-brand-gold sm:size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-    </svg>
+    <div class="relative">
+      <svg class="size-6 shrink-0 text-brand-gold sm:size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+      </svg>
+      <!-- Точка-индикатор новых сообщений -->
+      <span x-show="$store.support.hasUnread" x-cloak class="absolute -top-1 -right-1 size-2.5 rounded-full bg-brand-gold border-2 border-surface animate-pulse"></span>
+    </div>
     <span class="max-sm:sr-only">Поддержка</span>
   </button>
 </div>
