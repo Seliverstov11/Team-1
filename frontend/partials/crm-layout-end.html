@@ -21,7 +21,10 @@
     </template>
     <!-- Всегда есть: профиль и выход для любой роли (у кладовщика других пунктов нет — тогда «Профиль») -->
     <li><button type="button" class="crm-tab-link w-full" :class="($store.crm.moreActive || $store.crm.sheet) && 'is-active'" @click="$store.crm.openSheet()" :aria-expanded="$store.crm.sheet" aria-controls="crm-more">
-      <svg class="size-[1.375rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="$store.crm.icon($store.crm.moreItems.length ? 'more' : 'profile')"/></svg>
+      <span class="relative">
+        <svg class="size-[1.375rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="$store.crm.icon($store.crm.moreItems.length ? 'more' : 'profile')"/></svg>
+        <span x-show="$store.crm.moreBadge" x-cloak class="counter absolute -right-3 -top-1.5 !h-4 !min-w-4 !px-1 !text-[0.5625rem]" x-text="$store.crm.moreBadge"></span>
+      </span>
       <span x-text="$store.crm.moreItems.length ? 'Ещё' : 'Профиль'"></span>
     </button></li>
   </ul>

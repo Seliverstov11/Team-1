@@ -236,6 +236,17 @@ export const api = {
   restockList: status => request('GET', `/restock${query({ status })}`),
   restockUpdate: (rid, status) => request('PATCH', `/restock/${id(rid)}`, { status }),
 
+  // Чат поддержки (покупатель и CRM)
+  supportDialog: token => request('GET', `/support/dialog${query({ token })}`),
+  supportMessages: (token, after) => request('GET', `/support/messages${query({ token, after })}`),
+  sendSupportMessage: body => request('POST', '/support/messages', body),
+  supportUnread: token => request('GET', `/support/unread${query({ token })}`),
+  crmSupportSummary: () => request('GET', '/support/summary'),
+  crmSupportDialogs: params => request('GET', `/support/dialogs${query(params)}`),
+  crmSupportMessages: did => request('GET', `/support/dialogs/${id(did)}/messages`),
+  crmReplySupport: (did, text) => request('POST', `/support/dialogs/${id(did)}/messages`, { text }),
+  crmCloseSupport: did => request('POST', `/support/dialogs/${id(did)}/close`, {}),
+
   // Сводка
   dashboard: period => request('GET', `/dashboard${query({ period })}`),
   // Раздел аналитики владельца (ФТ-В-04): каналы, города, отмены, топы, устройства, последний вход

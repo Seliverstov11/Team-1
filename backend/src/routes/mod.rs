@@ -6,6 +6,7 @@ pub mod invoice;
 pub mod me;
 pub mod orders;
 pub mod restock;
+pub mod support;
 pub mod warehouse;
 
 use axum::Router;
@@ -26,6 +27,7 @@ pub fn router() -> Router<Db> {
         .nest("/employees", employees::router())
         .nest("/me", me::router())
         .nest("/restock", restock::router())
+        .nest("/support", support::router())
         .merge(dashboard::router())
 }
 
