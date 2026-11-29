@@ -96,7 +96,7 @@
                        :class="form.delivery_method === id ? 'border-brand-gold bg-brand-gold-soft/60' : 'border-line hover:border-brand-gold-light'">
                   <input type="radio" :value="id" x-model="form.delivery_method" class="mt-1 accent-brand-dark" />
                   <span><span class="block text-sm" x-text="label"></span>
-                    <span class="text-xs font-light text-ink-muted" x-text="{ pickup: 'Пункт выдачи уточнит менеджер', courier: 'По Астане — 1 200 ₸, другие города — 2 500 ₸', cdek: 'В другие города — 2 500 ₸', kazpost: 'В другие города — 2 500 ₸' }[id]"></span></span>
+                    <span class="text-xs font-light text-ink-muted" x-text="{ pickup: `Бесплатно — ${$store.contacts.fullAddress}`, courier: 'По Астане — 1 200 ₸, другие города — 2 500 ₸', cdek: 'В другие города — 2 500 ₸', kazpost: 'В другие города — 2 500 ₸' }[id]"></span></span>
                 </label>
               </template>
             </div>
