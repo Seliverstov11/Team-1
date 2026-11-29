@@ -14,6 +14,7 @@ async fn main() -> anyhow::Result<()> {
 
     let db = bakeloom_api::db::connect().await?;
     bakeloom_api::auth::bootstrap_passwords(&db).await?;
+    bakeloom_api::telegram::start(db.clone());
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let addr = format!("0.0.0.0:{port}");

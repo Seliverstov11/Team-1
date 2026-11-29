@@ -61,7 +61,7 @@ pub fn status_title(s: &str) -> &'static str {
 /// Куда можно перейти из статуса (ФТ-З-03). Перескочить из «Новый» в
 /// «Завершён» нельзя; после передачи в доставку отменить нельзя — товар уже
 /// списан со склада. Самовывоз: «Передан» (выдан клиенту) → «Завершён».
-fn next_statuses(from: &str) -> &'static [&'static str] {
+pub fn next_statuses(from: &str) -> &'static [&'static str] {
     match from {
         "new" => &["confirmed", "cancelled"],
         "confirmed" => &["assembled", "cancelled"],
@@ -676,7 +676,7 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
     tx.commit().await?;
 
     let d = detail(&conn, &order_id, staff.as_ref()).await?;
-    crate::notify::order_created(&d);
+    crate::notify::order_created(&db, &d);
     Ok(Json(d))
 }
 
@@ -906,6 +906,49 @@ async fn change_status(
         msg.push_str(&format!(", причина: {r}"));
     }
     log_event(tx, id, &ActorRef::from(staff), "status", &msg, None, ts).await
+}
+
+/// Куда можно перевести заказ из текущего статуса этому сотруднику —
+/// для кнопок Telegram-бота. Окончательная проверка всё равно в change_status.
+pub fn next_for(from: &str, staff: &Staff) -> Vec<&'static str> {
+    next_statuses(from).iter().copied().filter(|to| roles_for(to).contains(&staff.role)).collect()
+}
+
+/// Смена статуса из Telegram-бота: те же проверки, списания и журнал, что в CRM.
+pub async fn set_status_as(db: &Db, id: &str, to: &str, staff: &Staff) -> ApiResult<OrderDetail> {
+    let conn = db.connect()?;
+    let ts = now();
+    let tx = conn.transaction().await?;
+    {
+        let cur = load_order(&tx, id).await?;
+        if cur.status == to {
+            return Err(ApiError::Conflict(format!("заказ уже в статусе «{}»", status_title(to))));
+        }
+        change_status(&tx, &cur, to, None, staff, &ts).await?;
+    }
+    tx.commit().await?;
+    detail(&conn, id, Some(staff)).await
+}
+
+/// Комментарий в журнал заказа ответом на уведомление в Telegram.
+pub async fn comment_as(db: &Db, id: &str, text: &str, staff: &Staff) -> ApiResult<()> {
+    staff.require(ANY_STAFF)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(bad("пустой комментарий"));
+    }
+    let conn = db.connect()?;
+    load_order(&conn, id).await?;
+    let ts = now();
+    log_event(&conn, id, &ActorRef::from(staff), "comment", &format!("{text} (из Telegram)"), None, &ts).await?;
+    conn.execute("UPDATE orders SET updated_at = ?1 WHERE id = ?2", libsql::params![ts, id.to_string()]).await?;
+    Ok(())
+}
+
+/// Карточка заказа для бота — с журналом и оплатой, как видит сотрудник.
+pub async fn detail_for(db: &Db, id: &str, staff: Option<&Staff>) -> ApiResult<OrderDetail> {
+    let conn = db.connect()?;
+    detail(&conn, id, staff).await
 }
 
 // ─── Состав заказа ───────────────────────────────────────────────────────────

@@ -28,6 +28,8 @@ pub fn router() -> Router<Db> {
         .nest("/me", me::router())
         .nest("/restock", restock::router())
         .nest("/support", support::router())
+        .nest("/telegram", crate::telegram::router())
+        .nest("/geo", crate::geo::router())
         .merge(dashboard::router())
 }
 

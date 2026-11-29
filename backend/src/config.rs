@@ -12,6 +12,22 @@ pub struct Config {
     /// Без токена и чата уведомления просто не отправляются.
     pub telegram_token: Option<String>,
     pub telegram_chat_id: Option<String>,
+    /// Адрес Bot API — меняется только в тестах (подставной сервер).
+    pub telegram_api_base: String,
+    /// Публичный адрес вебхука (https://…/api/telegram/webhook). Пусто — бот
+    /// сам опрашивает Telegram (long polling), это удобно локально.
+    pub telegram_webhook_url: Option<String>,
+    /// Секрет, который Telegram присылает в заголовке вебхука.
+    pub telegram_webhook_secret: Option<String>,
+    /// Адрес сайта для кнопки «Открыть в CRM» в Telegram.
+    pub site_url: Option<String>,
+    /// Ключ 2ГИС (Places API) для подсказок адреса при оформлении.
+    /// Пусто — подсказок нет, карта и ссылки 2ГИС работают и без ключа.
+    pub dgis_api_key: Option<String>,
+    /// Ключ карты 2ГИС для браузера (Raster JS API). Публичный, ограничивается
+    /// доменом сайта в кабинете 2ГИС. Пусто — вместо карты кнопки «Маршрут» и «Открыть».
+    pub dgis_map_key: Option<String>,
+    pub dgis_api_base: String,
     /// Реквизиты для накладной.
     pub shop_name: String,
     pub shop_bin: Option<String>,
@@ -33,6 +49,13 @@ pub fn get() -> &'static Config {
         ),
         telegram_token: non_empty("TELEGRAM_BOT_TOKEN"),
         telegram_chat_id: non_empty("TELEGRAM_CHAT_ID"),
+        telegram_api_base: non_empty("TELEGRAM_API_BASE").unwrap_or_else(|| "https://api.telegram.org".into()),
+        telegram_webhook_url: non_empty("TELEGRAM_WEBHOOK_URL"),
+        telegram_webhook_secret: non_empty("TELEGRAM_WEBHOOK_SECRET"),
+        site_url: non_empty("SITE_URL").map(|s| s.trim_end_matches('/').to_string()),
+        dgis_api_key: non_empty("DGIS_API_KEY"),
+        dgis_map_key: non_empty("DGIS_MAP_KEY"),
+        dgis_api_base: non_empty("DGIS_API_BASE").unwrap_or_else(|| "https://catalog.api.2gis.com".into()),
         shop_name: non_empty("SHOP_NAME").unwrap_or_else(|| "BAKELOOM".into()),
         shop_bin: non_empty("SHOP_BIN"),
         shop_address: non_empty("SHOP_ADDRESS"),

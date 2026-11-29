@@ -485,6 +485,8 @@ async fn send_client_message(
     )
     .await?;
 
+    crate::telegram::support_message(&db, &dialog.id, &sender_name, dialog.guest_phone.as_deref(), text);
+
     Ok(Json(MessageView {
         id: msg_id,
         dialog_id: dialog.id,
@@ -677,8 +679,13 @@ async fn crm_reply(
     State(db): State<Db>,
     Json(b): Json<ReplyInput>,
 ) -> ApiResult<Json<MessageView>> {
+    Ok(Json(reply_as(&db, &id, &b.text, &staff).await?))
+}
+
+/// Ответ сотрудника покупателю — из CRM или ответом на уведомление в Telegram.
+pub async fn reply_as(db: &Db, id: &str, text: &str, staff: &Staff) -> ApiResult<MessageView> {
     staff.require(OFFICE)?;
-    let text = b.text.trim();
+    let text = text.trim();
     if text.is_empty() {
         return Err(bad("сообщение не может быть пустым"));
     }
@@ -689,7 +696,7 @@ async fn crm_reply(
     let conn = db.connect()?;
 
     let mut check = conn
-        .query("SELECT id FROM support_dialogs WHERE id = ?1", libsql::params![id.clone()])
+        .query("SELECT id FROM support_dialogs WHERE id = ?1", libsql::params![id.to_string()])
         .await?;
     if check.next().await?.is_none() {
         return Err(ApiError::NotFound);
@@ -701,27 +708,27 @@ async fn crm_reply(
     conn.execute(
         "INSERT INTO support_messages (id, dialog_id, sender_type, sender_name, employee_id, text, is_read, read_at, created_at)
          VALUES (?1, ?2, 'staff', ?3, ?4, ?5, 0, NULL, ?6)",
-        libsql::params![msg_id.clone(), id.clone(), staff.name.clone(), staff.id.clone(), text.to_string(), at.clone()],
+        libsql::params![msg_id.clone(), id.to_string(), staff.name.clone(), staff.id.clone(), text.to_string(), at.clone()],
     )
     .await?;
 
     conn.execute(
         "UPDATE support_dialogs SET updated_at = ?1, status = 'open' WHERE id = ?2",
-        libsql::params![at.clone(), id.clone()],
+        libsql::params![at.clone(), id.to_string()],
     )
     .await?;
 
-    Ok(Json(MessageView {
+    Ok(MessageView {
         id: msg_id,
-        dialog_id: id,
+        dialog_id: id.to_string(),
         sender_type: "staff".into(),
-        sender_name: staff.name,
-        employee_id: Some(staff.id),
+        sender_name: staff.name.clone(),
+        employee_id: Some(staff.id.clone()),
         text: text.to_string(),
         is_read: false,
         read_at: None,
         created_at: at,
-    }))
+    })
 }
 
 #[derive(Serialize)]
