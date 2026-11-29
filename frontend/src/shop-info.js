@@ -6,6 +6,8 @@ export const SHOP = {
   name: 'BAKELOOM',
   address: 'Абылай хана, 50',       // SHOP_ADDRESS от заказчика, 18.11
   city: 'Щучинск',
+  lat: 52.937183,                    // точка магазина в 2ГИС
+  lon: 70.203691,
   phone: '+7 (771) 516-94-21',       // от заказчика, 29.11
   whatsapp: null,                    // номер для wa.me, если отличается от телефона (ФТ-С-02)
   email: null,
@@ -25,6 +27,7 @@ export const shopInfo = {
   get chat() { return SHOP.chatWhatsappUrl },
   get mailto() { return SHOP.email ? `mailto:${SHOP.email}` : null },
   get map() { return `https://2gis.kz/search/${encodeURIComponent([SHOP.city ?? 'Казахстан', SHOP.address].join(', '))}` },
+  get route() { return `https://2gis.kz/directions/points/%7C${SHOP.lon}%2C${SHOP.lat}` },
   get complete() { return Boolean(SHOP.phone) },
 }
 
