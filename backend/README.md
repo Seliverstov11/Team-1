@@ -59,6 +59,9 @@ curl -s localhost:8080/api/auth/login -H 'content-type: application/json' \
 | `SHOP_NAME`, `SHOP_BIN`, `SHOP_ADDRESS` | `BAKELOOM` | Реквизиты в накладной |
 | `SESSION_DAYS` | `30` | Сколько действует вход |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | — | Turso для задеплоенного демо |
+| `PEXELS_API_KEY` | — | Подбор фото в CRM (pexels.com/api, бесплатно). Без ключа — 503 |
+| `CLOUDINARY_URL` | — | Хранение фото: `cloudinary://ключ:секрет@облако` (cloudinary.com, бесплатно). Без него — 503 |
+| `CLOUDINARY_REMOVE_BG` | `false` | Убирать фон у фото из CRM. Включать, только проверив, что эффект `e_background_removal` есть на аккаунте |
 | `RUST_LOG` | `info` | Подробность логов |
 
 ## Что умеет API
@@ -68,6 +71,7 @@ curl -s localhost:8080/api/auth/login -H 'content-type: application/json' \
 | Вход | `/api/auth/*` | все |
 | Каталог | `GET /api/catalog/*` | публично |
 | Управление каталогом | `POST/PATCH/DELETE /api/catalog/*` | владелец |
+| Фото товара | `GET /api/catalog/photo-suggestions?q=`, `POST /api/catalog/products/{id}/photo` | владелец |
 | Оформление заказа | `POST /api/orders` | сайт, покупатель, менеджер |
 | Отслеживание | `GET /api/orders/track?order_no=&phone=` | публично |
 | Заказы | `/api/orders/*` | сотрудники |
@@ -169,6 +173,46 @@ python3 tools/gen_seed.py /tmp/table.tsv --per-category 5 > migrations/007_seed_
 
 Миграция 007 перезаливает демо-данные: на старой локальной БД тестовые заказы пропадут. Если нужна чистая база — удалите `data.db`.
 
+## Telegram-бот
+
+Бесплатный Bot API, одна из внешних интеграций (НФТ-04). Без `TELEGRAM_BOT_TOKEN` выключен.
+
+1. Создайте бота у [@BotFather](https://t.me/BotFather) → токен в `TELEGRAM_BOT_TOKEN`.
+2. Добавьте бота в рабочую группу, отправьте там `/id` → число в `TELEGRAM_CHAT_ID`.
+3. Каждый сотрудник в CRM: меню профиля → «Подключить Telegram» → «Открыть бота» → «Запустить».
+
+Что умеет:
+
+- о новом заказе присылает накладную (ФТ-М-13) с кнопками следующего статуса, «Маршрут в 2ГИС» и «Открыть в CRM»;
+- кнопки работают от имени привязанного сотрудника и с его ролью: кладовщик отметит сборку, но не отменит заказ — те же проверки и журнал, что в CRM;
+- ответ (reply) на уведомление о заказе пишется комментарием в журнал заказа;
+- сообщение покупателя из чата поддержки приходит в группу, ответ (reply) уходит покупателю на сайт;
+- команды `/orders`, `/order 1001`, `/stock`, `/id`, `/unlink`, `/help`.
+
+Локально бот сам опрашивает Telegram (long polling). На Render лучше вебхук: задайте `TELEGRAM_WEBHOOK_URL=https://<api>/api/telegram/webhook` и `TELEGRAM_WEBHOOK_SECRET` — тогда нажатие кнопки будит уснувший сервер.
+
+## 2ГИС
+
+- **Подсказки адреса** при оформлении доставки: `DGIS_API_KEY` (Places API), запросы идут через сервер, ключ в браузер не попадает. Подсказка за пределами Астаны помечается «межгород».
+- **Карта** на «Контактах» и точка доставки в оформлении: `DGIS_MAP_KEY` (браузерный ключ, ограничьте доменом сайта).
+- **«Маршрут в 2ГИС»** — в карточке заказа CRM, в Telegram и на «Контактах»; работает без ключей.
+
+Бесплатный демо-ключ — [platform.2gis.ru](https://platform.2gis.ru). Без ключей сайт работает как раньше: адрес вводится вручную, вместо карты — кнопки 2ГИС. Точка магазина — `SHOP_LAT/SHOP_LON` в `src/geo.rs` (по улице, уточнить у заказчика вместе с городом самовывоза).
+
+## Фото товаров
+
+Массово каталог заполняет скрипт `tools/photos` (#46). Для новых товаров — CRM (#43, #44):
+
+1. `GET /api/catalog/photo-suggestions?q=<название>` — 6 вариантов с Pexels, запрос можно по-русски.
+2. `POST /api/catalog/products/{id}/photo`:
+   - форма `multipart/form-data` с полем `file` (своё фото) или `pexels_id` (выбранный вариант);
+   - или `application/json` с `{"pexels_id": 123}`, или сам файл с `Content-Type: image/jpeg|png|webp`.
+
+   Фото — JPG, PNG или WebP до 10 МБ, тип проверяется по содержимому: иначе 415 или 413.
+
+Фото хранится в Cloudinary: диск Render Free стирается при перезапуске, а Turso — не хранилище файлов.
+Единый стиль задаёт адрес фото: квадрат 800×800, webp/avif по браузеру. В ответе — товар с новым `image_url`.
+
 ## Структура
 
 ```
@@ -182,9 +226,14 @@ backend/
 │   ├── db.rs          подключение и миграции
 │   ├── models.rs      строки БД и ответы API
 │   ├── pricing.rs     выбор цены
-│   ├── notify.rs      Telegram
-│   └── routes/        catalog, orders, warehouse, clients, employees, me, dashboard, invoice
+│   ├── notify.rs      текст накладной для Telegram
+│   ├── telegram.rs    Telegram-бот: уведомления, кнопки, команды, привязка
+│   ├── geo.rs         2ГИС: подсказки адреса, ссылки на маршрут
+│   ├── photo_services.rs  Pexels и Cloudinary
+│   └── routes/        catalog, photos, orders, warehouse, clients, employees, me, dashboard, invoice, support, restock
 ├── tests/api.rs       сценарии API на временной БД
+├── tests/telegram.rs  бот на подставном Bot API
+├── tests/photos.rs    фото с подставными Pexels и Cloudinary
 ├── tools/             генерация демо-данных из таблицы
 └── openapi.yaml
 ```

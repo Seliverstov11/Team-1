@@ -463,3 +463,234 @@ async fn у_отменённого_после_возврата_нет_долга
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["due"], "0.00");
 }
+
+#[tokio::test]
+async fn избранное_и_корзина_одни_на_всех_устройствах() {
+    let t = setup().await;
+    let (s, v) = t.post("/api/auth/client/register", None, json!({ "name": "Данил", "phone": "+7 701 000 99 88", "password": "123456" })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let phone_token = v["token"].as_str().unwrap().to_string();
+    let (_, v) = t.post("/api/auth/client/login", None, json!({ "phone": "87010009988", "password": "123456" })).await;
+    let pc_token = v["token"].as_str().unwrap().to_string();
+    let pid = t.product().await;
+
+    // Телефон: добавил в избранное и в корзину
+    let (s, v) = t.call(Method::PUT, "/api/me/favorites", Some(&phone_token), Some(json!(["g-1", pid.clone(), "g-1"]))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = t.call(Method::PUT, "/api/me/cart", Some(&phone_token), Some(json!({ pid.clone(): 3, "нет-такого": 2, "p-zero": 0 }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ pid.clone(): 3 }), "неизвестные товары и нули отброшены");
+
+    // Компьютер: видит то же самое
+    let (_, fav) = t.get("/api/me/favorites", Some(&pc_token)).await;
+    assert_eq!(fav, json!(["g-1", pid.clone()]));
+    let (_, cart) = t.get("/api/me/cart", Some(&pc_token)).await;
+    assert_eq!(cart, json!({ pid.clone(): 3 }));
+
+    // Очистил корзину на компьютере — пусто и на телефоне
+    t.call(Method::PUT, "/api/me/cart", Some(&pc_token), Some(json!({}))).await;
+    assert_eq!(t.get("/api/me/cart", Some(&phone_token)).await.1, json!({}));
+
+    // Без входа и сотруднику — нельзя
+    assert_eq!(t.get("/api/me/favorites", None).await.0, StatusCode::UNAUTHORIZED);
+    let owner = t.login("owner").await;
+    assert_eq!(t.get("/api/me/cart", Some(&owner)).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn сообщить_о_поступлении() {
+    let t = setup().await;
+    let pid = t.product().await;
+    let owner = t.login("owner").await;
+    let sklad = t.login("sklad").await;
+
+    // Гость без телефона — ошибка; с телефоном — заявка
+    let (s, _) = t.post("/api/restock", None, json!({ "product_id": pid, "name": "Аня" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = t.post("/api/restock", None, json!({ "product_id": pid, "name": "Аня", "phone": "+7 702 555 11 22", "qty": 10 })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    assert_eq!(v["status"], "waiting");
+
+    // Повтор с того же телефона не плодит заявки — обновляет количество
+    let (_, v2) = t.post("/api/restock", None, json!({ "product_id": pid, "name": "Аня", "phone": "87025551122", "qty": 20 })).await;
+    assert_eq!(v2["id"], id.as_str());
+    assert_eq!(v2["qty"], 20);
+
+    // Менеджер видит, кладовщик — нет; отметил «сообщили»
+    let (s, list) = t.get("/api/restock", Some(&owner)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(t.get("/api/restock", Some(&sklad)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/restock", None).await.0, StatusCode::UNAUTHORIZED);
+    let (s, v) = t.patch(&format!("/api/restock/{id}"), Some(&owner), json!({ "status": "notified" })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["status"], "notified");
+    assert_eq!(t.get("/api/restock", Some(&owner)).await.1.as_array().unwrap().len(), 0, "в «ждут» больше нет");
+    assert_eq!(t.get("/api/restock?status=all", Some(&owner)).await.1.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn чат_поддержки_гость_клиент_и_crm() {
+    let t = setup().await;
+    let owner = t.login("owner").await;
+    let manager = t.login("dana").await;
+    let sklad = t.login("sklad").await;
+
+    // 1. Гость получает диалог и случайный токен
+    let (s, d) = t.get("/api/support/dialog", None).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    let token = d["token"].as_str().unwrap().to_string();
+    let dialog_id = d["id"].as_str().unwrap().to_string();
+    assert_eq!(d["status"], "open");
+    assert_eq!(d["unread_count"], 0);
+
+    // 2. Первое сообщение гостя без имени и телефона — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "Привет" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Первое сообщение с некорректным телефоном — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "Привет", "name": "Айгуль", "phone": "123" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Сообщение длиннее 2000 символов — ошибка
+    let long_text = "а".repeat(2001);
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": long_text, "name": "Айгуль", "phone": "+7 701 111 22 33" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Пустое сообщение — ошибка
+    let (s, _) = t.post("/api/support/messages", None, json!({ "token": token, "text": "   ", "name": "Айгуль", "phone": "+7 701 111 22 33" })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Первое корректное сообщение от гостя
+    let (s, msg1) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "Здравствуйте! Подскажите по наличию формы для выпечки",
+        "name": "Айгуль",
+        "phone": "+7 (701) 111-22-33"
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{msg1}");
+    let msg1_id = msg1["id"].as_str().unwrap().to_string();
+    assert_eq!(msg1["sender_type"], "client");
+    assert_eq!(msg1["sender_name"], "Айгуль");
+
+    // Второе сообщение гостя уже не требует повторного ввода имени и телефона
+    let (s, msg2) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "И есть ли доставка в Алматы?"
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{msg2}");
+
+    // 3. CRM: кладовщику доступ запрещён (403), менеджеру и владельцу разрешён
+    assert_eq!(t.get("/api/support/dialogs", Some(&sklad)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/support/summary", Some(&sklad)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.get("/api/support/dialogs", None).await.0, StatusCode::UNAUTHORIZED);
+
+    // Владелец видит диалог с непрочитанными сообщениями
+    let (s, summary) = t.get("/api/support/summary", Some(&owner)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(summary["unread_dialogs"], 1);
+
+    let (s, dialogs) = t.get("/api/support/dialogs", Some(&manager)).await;
+    assert_eq!(s, StatusCode::OK);
+    let d_arr = dialogs.as_array().unwrap();
+    assert_eq!(d_arr.len(), 1);
+    assert_eq!(d_arr[0]["id"], dialog_id);
+    assert_eq!(d_arr[0]["client_name"], "Айгуль");
+    assert_eq!(d_arr[0]["client_phone"], "+7 (701) 111-22-33");
+    assert_eq!(d_arr[0]["unread_count"], 2);
+
+    // Менеджер открывает сообщения диалога — сообщения помечаются прочитанными
+    let (s, msgs) = t.get(&format!("/api/support/dialogs/{dialog_id}/messages"), Some(&manager)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(msgs.as_array().unwrap().len(), 2);
+
+    // Теперь в summary непрочитанных диалогов 0
+    let (_, summary2) = t.get("/api/support/summary", Some(&owner)).await;
+    assert_eq!(summary2["unread_dialogs"], 0);
+
+    // 4. Менеджер отвечает в чат
+    let (s, reply) = t.post(&format!("/api/support/dialogs/{dialog_id}/messages"), Some(&manager), json!({
+        "text": "Добрый день! Да, формы в наличии, доставка курьером 1-2 дня."
+    })).await;
+    assert_eq!(s, StatusCode::OK, "{reply}");
+    assert_eq!(reply["sender_type"], "staff");
+
+    // 5. Покупатель проверяет unread (легкий опрос)
+    let (s, unread) = t.get(&format!("/api/support/unread?token={token}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(unread["has_unread"], true);
+    assert_eq!(unread["unread_count"], 1);
+
+    // Покупатель дозагружает сообщения с after=msg1_id
+    let (s, new_msgs) = t.get(&format!("/api/support/messages?token={token}&after={msg1_id}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let nm_arr = new_msgs.as_array().unwrap();
+    assert_eq!(nm_arr.len(), 2); // msg2 и reply
+
+    // После загрузки сообщений отметка прочтения клиентом снимает unread
+    let (_, unread_after) = t.get(&format!("/api/support/unread?token={token}"), None).await;
+    assert_eq!(unread_after["has_unread"], false);
+
+    // 6. Менеджер закрывает диалог
+    let (s, close_res) = t.post(&format!("/api/support/dialogs/{dialog_id}/close"), Some(&manager), json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{close_res}");
+    assert_eq!(close_res["status"], "closed");
+
+    // 7. Проверка rate limit: отправка 10 сообщений, 11-е даёт 429
+    for i in 1..=8 {
+        let (s, _) = t.post("/api/support/messages", None, json!({
+            "token": token,
+            "text": format!("Быстрое сообщение {i}")
+        })).await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    // Сейчас в этой минуте уже msg1 + msg2 + 8 сообщений = 10 сообщений!
+    let (s, err) = t.post("/api/support/messages", None, json!({
+        "token": token,
+        "text": "11-е сообщение должно быть ограничено"
+    })).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{err}");
+
+    // 8. Авторизованный покупатель: создаёт диалог сразу под своим аккаунтом
+    let (_, reg) = t.post("/api/auth/client/register", None, json!({
+        "name": "Бауржан",
+        "phone": "+7 705 999 88 77",
+        "password": "Password123"
+    })).await;
+    let client_token = reg["token"].as_str().unwrap();
+
+    let (s, c_dialog) = t.get("/api/support/dialog", Some(client_token)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(c_dialog["guest_name"], "Бауржан");
+
+    let (s, c_msg) = t.post("/api/support/messages", Some(client_token), json!({
+        "text": "Вопрос от постоянного клиента"
+    })).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(c_msg["sender_name"], "Бауржан");
+}
+
+#[tokio::test]
+async fn фото_без_ключей_отвечает_503_остальное_работает() {
+    // В этом процессе ключей Pexels и Cloudinary нет — как на сервере до настройки.
+    let t = setup().await;
+    let owner = t.login("owner").await;
+    let id = t.product().await;
+
+    let (s, v) = t.get("/api/catalog/photo-suggestions?q=box", Some(&owner)).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("PEXELS_API_KEY"));
+
+    let (s, v) = t.post(&format!("/api/catalog/products/{id}/photo"), Some(&owner), json!({ "pexels_id": 1 })).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+
+    let (s, _) = t.get("/api/catalog/photo-suggestions?q=box", None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let sklad = t.login("sklad").await;
+    let (s, _) = t.get("/api/catalog/photo-suggestions?q=box", Some(&sklad)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, _) = t.get(&format!("/api/catalog/products/{id}"), None).await;
+    assert_eq!(s, StatusCode::OK, "каталог работает без ключей");
+}

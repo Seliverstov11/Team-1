@@ -58,3 +58,117 @@ export const save = (key, value) => localStorage.setItem(key, JSON.stringify(val
 export const startOfDay = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 export const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime()
+
+export function initPageProgress() {
+  let bar = document.getElementById('page-progress')
+  if (!bar) {
+    bar = document.createElement('div')
+    bar.id = 'page-progress'
+    bar.className = 'page-progress-bar'
+    document.body.prepend(bar)
+  }
+  // Круглая плашка со спиннером — при переходе, который дольше 0,35 с
+  const disc = document.createElement('div')
+  disc.className = 'nav-spinner'
+  disc.setAttribute('aria-hidden', 'true')
+  disc.innerHTML = '<span class="spinner"></span>'
+  document.body.append(disc)
+
+  let timer = null
+  let discTimer = null
+  let progress = 0
+
+  function set(p) {
+    progress = p
+    bar.style.transform = `scaleX(${p})`
+    if (p > 0) bar.classList.add('is-active')
+  }
+
+  function start() {
+    clearInterval(timer)
+    set(0.2)
+    timer = setInterval(() => {
+      if (progress < 0.85) {
+        set(progress + (0.85 - progress) * 0.2)
+      }
+    }, 200)
+  }
+
+  function done() {
+    clearInterval(timer)
+    if (progress > 0) {
+      set(1)
+      setTimeout(() => {
+        bar.classList.remove('is-active')
+        setTimeout(() => set(0), 250)
+      }, 150)
+    }
+  }
+
+  function navigate() {
+    start()
+    clearTimeout(discTimer)
+    discTimer = setTimeout(() => disc.classList.add('is-visible'), 350)
+  }
+
+  function reset() {
+    clearTimeout(discTimer)
+    disc.classList.remove('is-visible')
+    done()
+  }
+
+  document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    const a = e.target.closest('a')
+    if (!a || a.target === '_blank' || a.hasAttribute('download')) return
+    const href = a.getAttribute('href')
+    if (!href || href.startsWith('#') || href.startsWith('javascript:') || href.startsWith('tel:') || href.startsWith('mailto:')) return
+    try {
+      const u = new URL(a.href, location.origin)
+      if (u.origin !== location.origin) return
+      if (u.pathname === location.pathname && u.search === location.search) return
+      navigate()
+    } catch {}
+  })
+
+  window.addEventListener('beforeunload', () => navigate())
+  // «Назад» из кэша браузера (bfcache): страница возвращается как была — с полосой и спиннером. Сбрасываем.
+  window.addEventListener('pageshow', e => { if (e.persisted) reset() })
+
+  // Без переходов между страницами (Firefox) — мягкое появление контента
+  if (!('onpagereveal' in window)) document.documentElement.classList.add('page-enter')
+
+  initRipple()
+  return { start, done }
+}
+
+// Волна от нажатия (Material ripple): кнопки, пункты нижней панели и всё с data-ripple
+const RIPPLE = '.btn-primary, .btn-outline, .btn-gold, .bnav-link, [data-ripple]'
+function initRipple() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  document.addEventListener('pointerdown', e => {
+    const el = e.target.closest(RIPPLE)
+    if (!el || el.disabled || el.classList.contains('is-disabled')) return
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative'
+    let box = el.querySelector(':scope > .ripple-box')
+    if (!box) {
+      box = document.createElement('span')
+      box.className = 'ripple-box'
+      el.append(box)
+    }
+    const r = el.getBoundingClientRect()
+    const size = Math.hypot(r.width, r.height) * 2
+    const wave = document.createElement('span')
+    wave.className = 'ripple'
+    wave.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px`
+    box.append(wave)
+    const release = () => {
+      wave.classList.add('is-out')
+      setTimeout(() => wave.remove(), 650)
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+  }, { passive: true })
+}

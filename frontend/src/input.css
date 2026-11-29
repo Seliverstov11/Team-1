@@ -4,6 +4,20 @@
 /* Все токены (цвета, шрифты, размеры, радиусы, тени) — в tailwind.config.js */
 @config "../tailwind.config.js";
 
+/* Цвета палитры как CSS-переменные — для своих стилей ниже (спиннер, полоса загрузки, скелетон).
+   Палитра приходит из tailwind.config.js (palette.toml), а не из @theme, поэтому сам Tailwind
+   переменные --color-* не создаёт — без этого блока var(--color-brand-gold) был пустым. */
+:root {
+  --color-brand-gold: theme(colors.brand.gold);
+  --color-brand-gold-hover: theme(colors.brand.gold-hover);
+  --color-brand-gold-light: theme(colors.brand.gold-light);
+  --color-brand-gold-soft: theme(colors.brand.gold-soft);
+  --color-brand-light: theme(colors.brand.light);
+  --color-surface: theme(colors.surface.DEFAULT);
+  --color-line: theme(colors.line.DEFAULT);
+  --color-media-ingredients: theme(colors.media.ingredients);
+}
+
 /* Документацию не сканируем: в ней примеры «как нельзя» (bg-[#…]) — иначе Tailwind сгенерирует эти классы */
 @source not "../README.md";
 @source not "../tailwind.config.js";
@@ -136,6 +150,21 @@
 
 /* Шапка: «Избранное» и «Корзина» на своих страницах */
 [data-page="account"] [data-hnav="account"] { @apply bg-brand-gold-soft ring-1 ring-brand-gold-light; }
+
+/* ---------- Нижняя панель на узком экране (#47) ---------- */
+@utility bnav-link {
+  @apply flex min-h-14 flex-col items-center justify-center gap-1 text-[0.625rem] tracking-[0.04em] text-ink-muted transition-colors hover:text-brand-dark;
+}
+[data-page="home"] [data-bnav="home"],
+[data-page="catalog"] [data-bnav="catalog"],
+[data-page="product"] [data-bnav="catalog"],
+[data-page="favorites"] [data-bnav="favorites"],
+[data-page="account"] [data-bnav="account"] { @apply font-semibold text-brand-dark; }
+[data-page="home"] [data-bnav="home"] svg,
+[data-page="catalog"] [data-bnav="catalog"] svg,
+[data-page="product"] [data-bnav="catalog"] svg,
+[data-page="favorites"] [data-bnav="favorites"] svg,
+[data-page="account"] [data-bnav="account"] svg { @apply text-brand-gold; }
 [data-page="favorites"] [data-hnav="favorites"] { @apply bg-brand-gold-soft ring-1 ring-brand-gold-light; }
 :is([data-page="cart"], [data-page="checkout"]) [data-hnav="cart"] { @apply ring-2 ring-brand-gold ring-offset-2 ring-offset-surface; }
 
@@ -157,13 +186,141 @@
   ::view-transition-old(content), ::view-transition-new(content) { animation: none; }
 }
 
-/* ---------- Скелетон загрузки (только при самом первом заходе) ---------- */
+/* ---------- Индикатор загрузки перехода между страницами ---------- */
+.page-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 99999;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--color-brand-gold) 0%, var(--color-brand-gold-hover) 100%);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: transform 0.25s ease-out, opacity 0.25s ease-out;
+}
+.page-progress-bar.is-active {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-progress-bar {
+    transition: opacity 0.15s ease-out;
+  }
+}
+
+/* Фирменный спиннер в стиле Material (как у Google): дуга растёт и сжимается, пока крутится.
+   Только CSS — любой <span class="spinner size-5"> без разметки внутри. */
+@property --sp-arc {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 40deg;
+}
+@utility spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  --sp-w: 2.5px;
+  background: conic-gradient(transparent 0deg calc(360deg - var(--sp-arc)), var(--sp-color, var(--color-brand-gold)) calc(360deg - var(--sp-arc)));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--sp-w) - 0.5px), #000 calc(100% - var(--sp-w)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--sp-w) - 0.5px), #000 calc(100% - var(--sp-w)));
+  animation: sp-rotate 1.6s linear infinite, sp-arc 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite, sp-chase 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes sp-rotate { to { rotate: 360deg; } }
+@keyframes sp-arc {
+  0%   { --sp-arc: 30deg; }
+  50%  { --sp-arc: 280deg; }
+  100% { --sp-arc: 30deg; }
+}
+/* Пока дуга сжимается, хвост догоняет голову — тот самый «гугловский» рывок */
+@keyframes sp-chase {
+  0%, 50% { transform: rotate(0deg); }
+  100%    { transform: rotate(250deg); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: sp-rotate 2.4s linear infinite; --sp-arc: 120deg; }
+}
+
+/* Круглая плашка со спиннером при переходе между страницами — как «потяните, чтобы обновить» у Google.
+   Появляется, только если страница грузится дольше 0,35 с. */
+.nav-spinner {
+  position: fixed;
+  top: calc(0.875rem + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 99998;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.14), 0 6px 18px rgb(0 0 0 / 0.1);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -150%) scale(0.6);
+  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.25), opacity 0.2s ease-out;
+}
+.nav-spinner.is-visible { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.nav-spinner .spinner { width: 1.375rem; height: 1.375rem; --sp-w: 3px; }
+
+/* Волна от нажатия (Material ripple) на кнопках и пунктах меню */
+.ripple-box {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.ripple {
+  position: absolute;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.18;
+  transform: scale(0);
+  animation: ripple 0.55s cubic-bezier(0.2, 0.6, 0.35, 1) forwards;
+}
+.ripple.is-out { animation: ripple 0.55s cubic-bezier(0.2, 0.6, 0.35, 1) forwards, ripple-out 0.3s ease-out 0.25s forwards; }
+@keyframes ripple { to { transform: scale(1); } }
+@keyframes ripple-out { to { opacity: 0; } }
+
+/* Карточки появляются лесенкой, когда пришли данные (после скелетона) */
+.stagger-in > * { animation: card-in 0.42s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.stagger-in > :nth-child(2)  { animation-delay: 40ms; }
+.stagger-in > :nth-child(3)  { animation-delay: 80ms; }
+.stagger-in > :nth-child(4)  { animation-delay: 120ms; }
+.stagger-in > :nth-child(5)  { animation-delay: 160ms; }
+.stagger-in > :nth-child(6)  { animation-delay: 200ms; }
+.stagger-in > :nth-child(7)  { animation-delay: 240ms; }
+.stagger-in > :nth-child(8)  { animation-delay: 280ms; }
+.stagger-in > :nth-child(n+9) { animation-delay: 320ms; }
+@keyframes card-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+
+/* Браузеры без переходов между страницами (Firefox): мягкое появление контента */
+.page-enter .vt-content { animation: vt-fade-in 260ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-spinner { transition: opacity 0.15s ease-out; transform: translate(-50%, 0); }
+  .ripple { display: none; }
+  .stagger-in > *, .page-enter .vt-content { animation: none; }
+}
+
+/* ---------- Скелетон загрузки ---------- */
 @utility skeleton {
   background: linear-gradient(90deg, var(--color-media-ingredients) 25%, var(--color-brand-light) 50%, var(--color-media-ingredients) 75%);
   background-size: 200% 100%;
   animation: skeleton 1.4s ease-in-out infinite;
 }
 @keyframes skeleton { to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background: var(--color-media-ingredients);
+  }
+}
 
 /* =====================================================================
    CRM (Figma «🗂 CRM · Менеджер и склад»)
@@ -209,4 +366,74 @@
 @media print {
   .vt-sidebar, .vt-topbar, .no-print { display: none !important; }
   body { background: #fff; }
+}
+
+/* ---------- Чипы разделов на телефоне: одна строка с прокруткой, а не весь первый экран ---------- */
+@media (max-width: 639px) {
+  .chip-row {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+    scrollbar-width: none; margin-inline: -1rem; padding-inline: 1rem; padding-bottom: 2px;
+    mask-image: linear-gradient(90deg, transparent 0, #000 1rem, #000 calc(100% - 1.5rem), transparent);
+  }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip-row > * { flex-shrink: 0; scroll-snap-align: start; }
+}
+
+/* ---------- CRM: нижняя панель на телефоне ---------- */
+@utility crm-tab-link {
+  @apply flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-[0.625rem] tracking-[0.02em] text-ink-muted transition-colors;
+  &.is-active { @apply font-semibold text-brand-dark; }
+  &.is-active svg { @apply text-brand-gold; }
+}
+
+/* ---------- CRM-таблицы на телефоне: строка — карточка «подпись: значение» ----------
+   Подписи (data-label) ставит crm.js из заголовков таблицы, разметку страниц менять не нужно */
+@media (max-width: 639px) {
+  .crm-table thead { display: none; }
+  .crm-table, .crm-table tbody { display: block; }
+  .crm-table tr { display: block; padding: 0.75rem 1rem; border-top-width: 1px; @apply border-line; }
+  .crm-table tbody tr:first-child { border-top: 0; }
+  .crm-table td:not([class~="hidden"]) {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    min-height: 1.75rem; padding: 0.125rem 0 !important; border: 0; text-align: right;
+  }
+  .crm-table td:not([class~="hidden"])::before {
+    content: attr(data-label); flex-shrink: 0; text-align: left;
+    font-size: 0.6875rem; @apply text-ink-muted;
+  }
+  .crm-table td:first-child { display: block !important; text-align: left; font-size: 0.875rem; padding-bottom: 0.375rem !important; }
+  .crm-table td:first-child::before, .crm-table td[data-label=""]::before { content: none; }
+  .crm-table td[data-label=""] { justify-content: flex-end; }
+  .crm-table td[colspan] { display: block !important; text-align: center; }
+  .crm-table td > :is(input, select) { max-width: 60%; }
+}
+
+/* Поле количества без стрелок браузера: рядом есть свои − и + */
+.qty-input { -moz-appearance: textfield; appearance: textfield; }
+.qty-input::-webkit-outer-spin-button, .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ---------- CRM: окна на телефоне — на весь экран, кнопки внизу всегда видны ---------- */
+@media (max-width: 639px) {
+  .crm-modal-backdrop { padding: 0; place-items: stretch; }
+  .crm-modal { display: flex; flex-direction: column; max-width: none !important; height: 100dvh; border-radius: 0; }
+  .crm-modal > * { flex-shrink: 0; }
+  /* середина окна прокручивается, шапка и кнопки остаются на месте */
+  .crm-modal > [class*="overflow-y-auto"], .crm-modal > div:not(:first-child):not(:last-child) {
+    flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain;
+  }
+}
+
+/* ---------- Низ страницы на телефоне: подвал не прячется под нижней панелью ----------
+   В корзине и оформлении над панелью ещё плашка с итогом — места нужно больше */
+.bottom-spacer { height: calc(4.75rem + env(safe-area-inset-bottom)); }
+[data-page="cart"] .bottom-spacer, [data-page="checkout"] .bottom-spacer { height: calc(9.5rem + env(safe-area-inset-bottom)); }
+/* В корзине кнопка «Корзина» в шапке не нужна — мы уже в ней */
+[data-page="cart"] [data-hnav="cart"] { display: none; }
+
+/* В корзине и оформлении на телефоне скрываем плавающую кнопку поддержки, чтобы не перекрывать сумму */
+@media (max-width: 639.98px) {
+  :is([data-page="cart"], [data-page="checkout"]) #support-toggle,
+  :is([data-page="cart"], [data-page="checkout"]) .support-btn {
+    display: none !important;
+  }
 }

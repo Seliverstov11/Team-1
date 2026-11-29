@@ -41,6 +41,10 @@ tags:
     description: Профиль вошедшего покупателя
   - name: analytics
     description: Дашборд и аналитика для владельца
+  - name: telegram
+    description: Telegram-бот сотрудников — привязка аккаунта и вебхук
+  - name: geo
+    description: 2ГИС — точка магазина для карты и подсказки адреса доставки
 
 security:
   - bearer: []
@@ -251,6 +255,56 @@ paths:
               schema:
                 type: array
                 items: { type: object, properties: { name: { type: string }, products: { type: integer } } }
+
+  /api/catalog/photo-suggestions:
+    get:
+      tags: [catalog]
+      summary: Варианты фото для товара с Pexels (admin)
+      description: |
+        Окно выбора фото в форме товара (#43, #44). Запрос можно по-русски — например, название товара.
+        Без `PEXELS_API_KEY` на сервере — 503, остальной API работает.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 }, example: "коробка для торта с окном" }
+        - { name: count, in: query, schema: { type: integer, minimum: 1, maximum: 12, default: 6 } }
+      responses:
+        "200":
+          description: Варианты
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PhotoSuggestion" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/Upstream" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/catalog/products/{id}/photo:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      tags: [catalog]
+      summary: Поставить фото товару — выбранный вариант или свой файл (admin)
+      description: |
+        Фото сохраняется в Cloudinary и приводится к единому стилю (ФТ-Т-07): квадрат 800×800, webp/avif.
+        В ответе — товар с новым `image_url`. Повторная загрузка заменяет прежнее фото.
+        Без `CLOUDINARY_URL` (а для варианта с Pexels — и без `PEXELS_API_KEY`) — 503.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              description: Поле file (своё фото) или pexels_id (выбранный вариант) — как собирает FormData в CRM
+              properties:
+                file: { type: string, format: binary }
+                pexels_id: { type: integer }
+          application/json:
+            schema: { type: object, required: [pexels_id], properties: { pexels_id: { type: integer, description: id из photo-suggestions } } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary, description: Свой файл, до 10 МБ. Тип проверяется по содержимому } }
+      responses:
+        "200": { description: Товар, content: { application/json: { schema: { $ref: "#/components/schemas/Product" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { description: Файл больше 10 МБ, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "415": { description: Не JPG, PNG или WebP, или неподходящий Content-Type, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { $ref: "#/components/responses/Upstream" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   # ─── Заказы ─────────────────────────────────────────────────────────────────
   /api/orders:
@@ -603,6 +657,97 @@ paths:
       responses:
         "200": { description: OK }
 
+  # ─── Telegram-бот (ФТ-М-13) ─────────────────────────────────────────────────
+  /api/telegram/status:
+    get:
+      tags: [telegram]
+      summary: Включён ли бот и привязан ли Telegram вошедшего сотрудника
+      responses:
+        "200": { description: Состояние, content: { application/json: { schema: { $ref: "#/components/schemas/TelegramStatus" } } } }
+  /api/telegram/link:
+    post:
+      tags: [telegram]
+      summary: Одноразовый код привязки (15 минут) и ссылка t.me/<бот>?start=<код>
+      description: Сотрудник открывает ссылку и нажимает «Запустить» — бот запоминает его Telegram и дальше действует с его ролью.
+      responses:
+        "200":
+          description: Код
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at]
+                properties:
+                  code: { type: string, example: 3F9A1C2B }
+                  expires_at: { type: string, format: date-time }
+                  url: { type: string, nullable: true, example: "https://t.me/bakeloom_bot?start=3F9A1C2B" }
+                  bot_username: { type: string, nullable: true }
+        "409": { description: На сервере не задан TELEGRAM_BOT_TOKEN }
+    delete:
+      tags: [telegram]
+      summary: Отвязать Telegram от сотрудника
+      responses:
+        "200": { description: Состояние, content: { application/json: { schema: { $ref: "#/components/schemas/TelegramStatus" } } } }
+  /api/telegram/webhook:
+    post:
+      tags: [telegram]
+      summary: Вебхук Bot API (только если заданы TELEGRAM_WEBHOOK_URL и TELEGRAM_WEBHOOK_SECRET)
+      description: Telegram присылает секрет в заголовке X-Telegram-Bot-Api-Secret-Token. Без настроенного секрета — 404; без опроса бот работает long polling.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, description: Update из Bot API } } } }
+      responses:
+        "200": { description: Принято }
+        "403": { description: Неверный секрет }
+        "404": { description: Вебхук не настроен }
+
+  # ─── 2ГИС ───────────────────────────────────────────────────────────────────
+  /api/geo/config:
+    get:
+      tags: [geo]
+      summary: Настройки карты — точка магазина, ключ карты, есть ли подсказки адреса
+      security: []
+      responses:
+        "200":
+          description: Настройки
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [suggest, city, shop]
+                properties:
+                  suggest: { type: boolean, description: Задан DGIS_API_KEY — подсказки адреса работают }
+                  map_key: { type: string, nullable: true, description: Браузерный ключ карты 2ГИС (DGIS_MAP_KEY), ограничен доменом }
+                  city: { type: string, example: Астана }
+                  shop: { $ref: "#/components/schemas/GeoPoint" }
+  /api/geo/suggest:
+    get:
+      tags: [geo]
+      summary: Подсказки адреса доставки из 2ГИС (Places API через сервер, ключ не уходит в браузер)
+      security: []
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 120 }, example: "Астана, Кенесары 40" }
+      responses:
+        "200":
+          description: До 7 подсказок; без ключа — enabled=false и пустой список
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, items]
+                properties:
+                  enabled: { type: boolean }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [address]
+                      properties:
+                        address: { type: string, example: "Кенесары, 40" }
+                        subtitle: { type: string, nullable: true, example: "Астана, Кенесары, 40" }
+                        lat: { type: number, nullable: true }
+                        lon: { type: number, nullable: true }
+                        in_zone: { type: boolean, nullable: true, description: Внутри Астаны — курьер 1 200 ₸ }
+
 components:
   securitySchemes:
     bearer:
@@ -624,11 +769,36 @@ components:
     NotFound: { description: Не найдено, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Conflict: { description: Действие противоречит состоянию, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     TooManyRequests: { description: Слишком много неверных попыток входа, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Upstream: { description: Внешний сервис (Pexels, Cloudinary) не ответил, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unavailable: { description: Возможность не настроена на сервере — нет ключей, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   schemas:
+    TelegramStatus:
+      type: object
+      required: [enabled, linked]
+      properties:
+        enabled: { type: boolean, description: На сервере задан TELEGRAM_BOT_TOKEN }
+        linked: { type: boolean, description: Telegram сотрудника привязан }
+        bot_username: { type: string, nullable: true }
+    GeoPoint:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat: { type: number, example: 51.144935 }
+        lon: { type: number, example: 71.51113 }
     Error:
       type: object
       properties: { error: { type: string, example: "заказ оплачен — сначала оформите возврат, затем отмену" } }
+
+    PhotoSuggestion:
+      type: object
+      properties:
+        id: { type: integer, description: id фото на Pexels — передать в POST …/photo }
+        thumb: { type: string, description: Миниатюра для сетки }
+        preview: { type: string, description: Крупный вариант для предпросмотра }
+        alt: { type: string }
+        photographer: { type: string }
+        url: { type: string, description: Страница фото на Pexels }
 
     Money: { type: string, example: "1880.00", description: Тенге с двумя знаками }
     Qty: { type: string, example: "2.500", description: Количество с тремя знаками }

@@ -1,11 +1,12 @@
 //! Уведомление сотрудникам в Telegram о новом заказе, в формате накладной
-//! (ФТ-М-13). Это первая из двух разрешённых интеграций (H9), бесплатная.
-//! Покупателю такие уведомления не нужны — он смотрит заказ на сайте.
+//! (ФТ-М-13). Отправляет бот (crate::telegram): с кнопками статуса и ссылкой
+//! на маршрут в 2ГИС. Покупателю такие уведомления не нужны — он смотрит
+//! заказ на сайте.
 //!
 //! Без TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID ничего не отправляется.
 //! Сбой Telegram не мешает оформлению: заказ уже сохранён.
 
-use crate::models::OrderDetail;
+use crate::{db::Db, models::OrderDetail};
 
 fn delivery_title(m: &str) -> &'static str {
     match m {
@@ -17,11 +18,11 @@ fn delivery_title(m: &str) -> &'static str {
     }
 }
 
-pub fn order_text(d: &OrderDetail) -> String {
+/// Накладная без заголовка: клиент, получение, состав, суммы.
+pub fn order_body(d: &OrderDetail) -> String {
     let o = &d.order;
     let mut t = format!(
-        "🧾 Новый заказ №{}\nКлиент: {}\nТелефон: {}\nКанал: {}\nПолучение: {}",
-        o.order_no.as_deref().unwrap_or("—"),
+        "Клиент: {}\nТелефон: {}\nКанал: {}\nПолучение: {}",
         o.client_name,
         o.client_phone.as_deref().unwrap_or("—"),
         o.channel,
@@ -55,25 +56,10 @@ pub fn order_text(d: &OrderDetail) -> String {
     t
 }
 
-pub fn order_created(d: &OrderDetail) {
-    let cfg = crate::config::get();
-    let (Some(token), Some(chat)) = (cfg.telegram_token.clone(), cfg.telegram_chat_id.clone()) else {
-        return;
-    };
-    let text = order_text(d);
-    let no = d.order.order_no.clone().unwrap_or_default();
-    tokio::spawn(async move {
-        let url = format!("https://api.telegram.org/bot{token}/sendMessage");
-        let res = reqwest::Client::new()
-            .post(url)
-            .json(&serde_json::json!({ "chat_id": chat, "text": text }))
-            .timeout(std::time::Duration::from_secs(10))
-            .send()
-            .await;
-        match res {
-            Ok(r) if r.status().is_success() => tracing::info!("Telegram: заказ №{no} отправлен"),
-            Ok(r) => tracing::warn!("Telegram ответил {} на заказ №{no}", r.status()),
-            Err(e) => tracing::warn!("Telegram недоступен, заказ №{no}: {e}"),
-        }
-    });
+pub fn order_text(d: &OrderDetail) -> String {
+    format!("🧾 Новый заказ №{}\n{}", d.order.order_no.as_deref().unwrap_or("—"), order_body(d))
+}
+
+pub fn order_created(db: &Db, d: &OrderDetail) {
+    crate::telegram::notify_order(db, d);
 }

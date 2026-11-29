@@ -2,11 +2,14 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod geo;
 pub mod models;
 pub mod notify;
+pub mod photo_services;
 pub mod num;
 pub mod pricing;
 pub mod routes;
+pub mod telegram;
 
 use axum::{Json, Router, routing::get};
 use serde_json::json;

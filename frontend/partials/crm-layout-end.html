@@ -3,5 +3,167 @@
 
 <!-- Уведомление о действии -->
 <div x-data x-show="$store.crm.toast" x-cloak x-transition.opacity role="status"
-     class="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-control bg-brand-dark px-5 py-3 text-[0.8125rem] text-brand-light shadow-lift"
+     class="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-50 max-w-[calc(100vw-2rem)] lg:bottom-6 -translate-x-1/2 rounded-control bg-brand-dark px-5 py-3 text-[0.8125rem] text-brand-light shadow-lift"
      x-text="$store.crm.toast"></div>
+
+<!-- ===================== Телефон и планшет (< 1024px): нижняя панель вместо бургера =====================
+     До 4 разделов роли (TABS в crm.js) + «Ещё»: остальные разделы, установка, выход -->
+<nav x-data x-show="$store.crm.ready && $store.crm.session" class="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Нижняя панель CRM">
+  <ul class="mx-auto grid max-w-xl" :style="`grid-template-columns: repeat(${$store.crm.tabs.length + 1}, minmax(0, 1fr))`">
+    <template x-for="i in $store.crm.tabs" :key="i.page">
+      <li><a :href="i.href" class="crm-tab-link" :class="$store.crm.isActive(i) && 'is-active'" :aria-current="$store.crm.isActive(i) && 'page'">
+        <span class="relative">
+          <svg class="size-[1.375rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="$store.crm.icon(i.icon)"/></svg>
+          <span x-show="i.badge && $store.crm.badge(i.badge)" x-cloak class="counter absolute -right-3 -top-1.5 !h-4 !min-w-4 !px-1 !text-[0.5625rem]" x-text="$store.crm.badge(i.badge)"></span>
+        </span>
+        <span class="truncate" x-text="i.short ?? i.label"></span>
+      </a></li>
+    </template>
+    <!-- Всегда есть: профиль и выход для любой роли (у кладовщика других пунктов нет — тогда «Профиль») -->
+    <li><button type="button" class="crm-tab-link w-full" :class="($store.crm.moreActive || $store.crm.sheet) && 'is-active'" @click="$store.crm.openSheet()" :aria-expanded="$store.crm.sheet" aria-controls="crm-more">
+      <span class="relative">
+        <svg class="size-[1.375rem]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="$store.crm.icon($store.crm.moreItems.length ? 'more' : 'profile')"/></svg>
+        <span x-show="$store.crm.moreBadge" x-cloak class="counter absolute -right-3 -top-1.5 !h-4 !min-w-4 !px-1 !text-[0.5625rem]" x-text="$store.crm.moreBadge"></span>
+      </span>
+      <span x-text="$store.crm.moreItems.length ? 'Ещё' : 'Профиль'"></span>
+    </button></li>
+  </ul>
+</nav>
+
+<!-- Лист «Ещё» (x-teleport работает только внутри x-data) -->
+<div x-data>
+<template x-teleport="body">
+<div x-show="$store.crm.sheet" x-cloak class="fixed inset-0 z-50 lg:hidden" @keydown.escape.window="$store.crm.closeSheet()">
+  <div class="absolute inset-0 bg-ink/45 backdrop-blur-[2px]" x-show="$store.crm.sheet" x-transition.opacity @click="$store.crm.closeSheet()" aria-hidden="true"></div>
+  <div id="crm-more" role="dialog" aria-modal="true" aria-label="Ещё разделы" x-show="$store.crm.sheet"
+       x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+       x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="translate-y-0" x-transition:leave-end="translate-y-full"
+       class="absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[1.5rem] bg-surface px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-lift">
+    <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-line" aria-hidden="true"></div>
+    <div class="flex items-center gap-3 rounded-card bg-brand-light px-4 py-3">
+      <span class="grid size-10 shrink-0 place-items-center rounded-full bg-brand-gold text-[0.8125rem] font-semibold text-crm-sidebar" x-text="$store.fmt.initials($store.crm.user.name || '?')"></span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm" x-text="$store.crm.user.name"></span>
+        <span class="block truncate text-[0.6875rem] text-ink-muted" x-text="$store.crm.user.title"></span>
+      </span>
+    </div>
+    <ul x-show="$store.crm.moreItems.length" class="mt-3 grid grid-cols-2 gap-2">
+      <template x-for="i in $store.crm.moreItems" :key="i.page">
+        <li><a :href="i.href" class="flex min-h-14 items-center gap-3 rounded-card border border-line px-4 py-3 text-[0.8125rem] transition active:bg-brand-light"
+               :class="$store.crm.isActive(i) && 'border-brand-gold bg-brand-gold-soft'">
+          <svg class="size-5 shrink-0 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path :d="$store.crm.icon(i.icon)"/></svg>
+          <span class="min-w-0 flex-1" x-text="i.label"></span>
+          <span x-show="i.badge && $store.crm.badge(i.badge)" class="counter" x-text="$store.crm.badge(i.badge)"></span>
+        </a></li>
+      </template>
+    </ul>
+    <div class="mt-3 grid gap-2">
+      <button type="button" x-show="$store.pwa.canInstall" @click="$store.crm.closeSheet(); $store.pwa.install()"
+              class="flex min-h-12 items-center gap-3 rounded-card border border-brand-gold bg-brand-gold-soft px-4 text-left text-[0.8125rem]">
+        <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>
+        Установить CRM как приложение
+      </button>
+      <button type="button" @click="$store.crm.closeSheet(); $store.telegram.show()" class="flex min-h-12 items-center gap-3 rounded-card border border-line px-4 text-left text-[0.8125rem]">
+        <svg class="size-5 shrink-0 text-[#27A7E7]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.4 4.3 2.9 11.4c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.2-2.2 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.3c.3-1.3-.5-1.9-1-1.2Z"/></svg>
+        Подключить Telegram
+      </button>
+      <a href="/" class="flex min-h-12 items-center gap-3 rounded-card border border-line px-4 text-[0.8125rem]">
+        <svg class="size-5 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        Открыть сайт магазина
+      </a>
+      <button type="button" @click="$store.crm.logout()" class="flex min-h-12 items-center gap-3 rounded-card border border-line px-4 text-left text-[0.8125rem] text-error">
+        <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg>
+        Выйти из CRM
+      </button>
+    </div>
+  </div>
+</div>
+</template>
+</div>
+
+<!-- iPhone / iPad: Safari сам не предлагает установку — показываем, где кнопка -->
+<div x-data>
+<template x-teleport="body">
+<div x-show="$store.pwa.iosHint" x-cloak class="fixed inset-0 z-50 grid items-end bg-ink/45 backdrop-blur-[2px] sm:place-items-center" @click.self="$store.pwa.iosHint = false" @keydown.escape.window="$store.pwa.iosHint = false">
+  <div role="dialog" aria-modal="true" aria-labelledby="ios-title" class="w-full rounded-t-[1.5rem] bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 shadow-lift sm:max-w-sm sm:rounded-panel">
+    <div class="flex items-center gap-3">
+      <img src="/crm/icons/apple-touch-icon.png" alt="" class="size-12 rounded-xl" />
+      <div><h2 id="ios-title" class="crm-h2 !text-[1.25rem]">Значок CRM на экране «Домой»</h2>
+        <p class="text-[0.6875rem] text-ink-muted">Откроется отдельным приложением, без адресной строки</p></div>
+    </div>
+    <ol class="mt-4 space-y-3 text-[0.8125rem]">
+      <li class="flex items-start gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-light text-[0.6875rem] font-semibold">1</span>
+        <span>Откройте CRM в <b>Safari</b> и нажмите <b>«Поделиться»</b>
+          <svg class="inline size-5 -translate-y-0.5 text-[#007AFF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-label="значок Поделиться"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>
+          внизу экрана (на iPad — вверху)</span></li>
+      <li class="flex items-start gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-light text-[0.6875rem] font-semibold">2</span>
+        <span>Пролистайте и выберите <b>«На экран „Домой“»</b></span></li>
+      <li class="flex items-start gap-3"><span class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-light text-[0.6875rem] font-semibold">3</span>
+        <span>Нажмите <b>«Добавить»</b> — появится значок BAKELOOM CRM</span></li>
+    </ol>
+    <p class="mt-3 text-[0.6875rem] text-ink-muted">В Chrome и других браузерах на iPhone пункт тоже в меню «Поделиться», но надёжнее Safari.</p>
+    <button type="button" class="btn-primary mt-5 w-full" @click="$store.pwa.iosHint = false">Понятно</button>
+  </div>
+</div>
+</template>
+</div>
+
+<!-- Telegram-бот: привязка сотрудника одноразовым кодом (уведомления, статусы кнопками, ответы в поддержку) -->
+<div x-data>
+<template x-teleport="body">
+<div x-show="$store.telegram.open" x-cloak x-transition.opacity class="fixed inset-0 z-50 grid items-end bg-ink/45 backdrop-blur-[2px] sm:place-items-center"
+     @click.self="$store.telegram.close()" @keydown.escape.window="$store.telegram.close()">
+  <div role="dialog" aria-modal="true" aria-labelledby="tg-title" class="w-full rounded-t-[1.5rem] bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 shadow-lift sm:max-w-md sm:rounded-panel">
+    <div class="flex items-center gap-3">
+      <span class="grid size-12 shrink-0 place-items-center rounded-full bg-[#27A7E7] text-white">
+        <svg class="size-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.4 4.3 2.9 11.4c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.2-2.2 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.3c.3-1.3-.5-1.9-1-1.2ZM9.6 14.1l8.3-7.6-6.6 8.6-.3 3.5-1.4-4.5Z"/></svg>
+      </span>
+      <div><h2 id="tg-title" class="crm-h2 !text-[1.25rem]">Telegram-бот</h2>
+        <p class="text-[0.6875rem] text-ink-muted">Новые заказы, смена статуса кнопками, ответы покупателям</p></div>
+    </div>
+
+    <div x-show="!$store.telegram.status && !$store.telegram.error" class="grid place-items-center py-8"><span class="spinner size-7"></span></div>
+
+    <template x-if="$store.telegram.status && !$store.telegram.status.enabled">
+      <p class="mt-4 rounded-card bg-brand-light p-4 text-[0.8125rem]">Бот ещё не настроен на сервере: нужен <code>TELEGRAM_BOT_TOKEN</code> (выдаёт @BotFather) и <code>TELEGRAM_CHAT_ID</code> рабочего чата. Инструкция — в README backend.</p>
+    </template>
+
+    <template x-if="$store.telegram.status?.enabled && $store.telegram.status.linked">
+      <div class="mt-4 space-y-3">
+        <p class="flex items-center gap-2 rounded-card bg-success-soft p-4 text-[0.8125rem]"><span class="text-success">✓</span> Ваш Telegram привязан. Нажимайте кнопки под заказами и отвечайте на сообщения поддержки прямо в чате.</p>
+        <a x-show="$store.telegram.status.bot_username" :href="`https://t.me/${$store.telegram.status.bot_username}`" target="_blank" rel="noopener" class="btn-outline w-full">Открыть бота</a>
+        <button type="button" class="w-full py-2 text-[0.75rem] text-error" @click="$store.telegram.unlink()">Отвязать Telegram</button>
+      </div>
+    </template>
+
+    <template x-if="$store.telegram.status?.enabled && !$store.telegram.status.linked">
+      <div class="mt-4 space-y-3 text-[0.8125rem]">
+        <ol x-show="!$store.telegram.link" class="space-y-2 text-ink-muted">
+          <li>1. Получите одноразовый код (действует 15 минут).</li>
+          <li>2. Откройте бота и нажмите «Запустить» — код подставится сам.</li>
+          <li>3. Готово: бот узнает вас и вашу роль в CRM.</li>
+        </ol>
+        <button x-show="!$store.telegram.link" type="button" class="btn-primary w-full" :disabled="$store.telegram.loading" @click="$store.telegram.createLink()">
+          <span x-show="$store.telegram.loading" class="spinner size-4"></span> Получить код
+        </button>
+        <template x-if="$store.telegram.link">
+          <div class="space-y-3">
+            <div class="rounded-card border border-dashed border-brand-gold bg-brand-gold-soft/60 p-4 text-center">
+              <p class="text-[0.6875rem] text-ink-muted">Код привязки</p>
+              <p class="mt-1 font-mono text-[1.75rem] tracking-[0.2em]" x-text="$store.telegram.link.code"></p>
+            </div>
+            <a x-show="$store.telegram.link.url" :href="$store.telegram.link.url" target="_blank" rel="noopener" class="btn-primary w-full">Открыть бота в Telegram</a>
+            <p class="text-center text-[0.6875rem] text-ink-muted" x-show="$store.telegram.link.bot_username">
+              или отправьте боту <b x-text="`@${$store.telegram.link.bot_username}`"></b> команду <code x-text="`/start ${$store.telegram.link.code}`"></code></p>
+            <p class="flex items-center justify-center gap-2 text-[0.6875rem] text-ink-muted"><span class="spinner size-3.5"></span> Ждём подтверждения из Telegram…</p>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <p x-show="$store.telegram.error" x-text="$store.telegram.error" class="mt-4 text-[0.8125rem] text-error"></p>
+    <button type="button" class="btn-outline mt-5 w-full" @click="$store.telegram.close()">Закрыть</button>
+  </div>
+</div>
+</template>
+</div>

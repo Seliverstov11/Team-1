@@ -57,7 +57,7 @@ impl Role {
         }
     }
 
-    fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             Role::Admin => "владелец",
             Role::Manager => "менеджер",

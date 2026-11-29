@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <!-- @include crm-head.html -->
+  <title>Поддержка — Bakeloom CRM</title>
+</head>
+<body data-page="support">
+<!-- @include crm-layout-start.html -->
+
+<main id="main" x-data="crmSupport" x-show="$store.crm.ready && !$store.crm.error" x-cloak class="vt-content flex flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8 xl:px-8 max-w-7xl">
+  <div class="flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="crm-title text-balance">Поддержка</h1>
+      <p class="mt-1 text-[0.8125rem] font-light text-ink-muted">Внутренний чат с покупателями интернет-магазина</p>
+    </div>
+  </div>
+
+  <p x-show="error" x-cloak role="alert" class="rounded-card bg-error-soft px-5 py-3 text-[0.8125rem] text-error" x-text="error"></p>
+
+  <!-- Двухколоночный интерфейс: список диалогов и переписка -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    
+    <!-- Левая колонка: список диалогов (на мобильном скрывается, если выбран диалог) -->
+    <section class="crm-card flex flex-col p-4 gap-3 lg:col-span-5 xl:col-span-4"
+             :class="selectedId ? 'max-lg:hidden' : 'block'">
+      <div class="flex items-center justify-between gap-2 border-b border-line pb-3">
+        <h2 class="font-heading text-base font-medium">Диалоги (<span x-text="filteredDialogs.length"></span>)</h2>
+        <div class="flex items-center gap-1 text-xs">
+          <button type="button" @click="statusFilter = 'all'" class="px-2 py-1 rounded" :class="statusFilter === 'all' ? 'bg-brand-dark text-brand-light font-medium' : 'text-ink-muted hover:text-ink'">Все</button>
+          <button type="button" @click="statusFilter = 'open'" class="px-2 py-1 rounded" :class="statusFilter === 'open' ? 'bg-brand-dark text-brand-light font-medium' : 'text-ink-muted hover:text-ink'">Открытые</button>
+          <button type="button" @click="statusFilter = 'closed'" class="px-2 py-1 rounded" :class="statusFilter === 'closed' ? 'bg-brand-dark text-brand-light font-medium' : 'text-ink-muted hover:text-ink'">Закрытые</button>
+        </div>
+      </div>
+
+      <input type="search" x-model.debounce.150ms="q" placeholder="Поиск по имени или телефону..." class="crm-field text-xs h-9 w-full" />
+
+      <!-- Список диалогов -->
+      <div class="flex flex-col gap-2 max-h-[calc(100dvh-18rem)] overflow-y-auto pr-1">
+        <template x-for="d in filteredDialogs" :key="d.id">
+          <div @click="selectDialog(d.id)"
+               class="cursor-pointer rounded-card border p-3.5 transition flex flex-col gap-1.5"
+               :class="selectedId === d.id ? 'border-brand-gold bg-brand-gold-soft' : 'border-line hover:bg-brand-light/60 bg-surface'">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-sm truncate" x-text="d.client_name"></span>
+              <span x-show="d.unread_count > 0" class="counter bg-brand-gold text-brand-dark font-semibold !h-5 !min-w-5 !px-1.5 !text-xs" x-text="d.unread_count"></span>
+              <span x-show="d.unread_count === 0 && d.status === 'closed'" class="text-[0.625rem] uppercase tracking-wider text-ink-muted bg-line/60 px-1.5 py-0.5 rounded">Закрыт</span>
+            </div>
+            <div class="flex items-center justify-between text-xs text-ink-muted">
+              <span x-text="d.client_phone"></span>
+              <span class="text-[0.6875rem]" x-text="d.last_message_at ? $store.fmt.date(d.last_message_at) : ''"></span>
+            </div>
+            <p class="text-xs text-ink-muted line-clamp-2 mt-0.5" x-text="d.last_message_text || 'Нет сообщений'"></p>
+          </div>
+        </template>
+
+        <div x-show="loading" class="py-12 text-center text-sm text-ink-muted">Загружаем диалоги…</div>
+        <div x-show="!loading && !filteredDialogs.length" class="py-12 text-center text-sm text-ink-muted">Нет обращений</div>
+      </div>
+    </section>
+
+    <!-- Правая колонка: окно переписки (на мобильном скрывается, если диалог НЕ выбран) -->
+    <section class="crm-card flex flex-col p-4 lg:col-span-7 xl:col-span-8 min-h-[500px] h-[calc(100dvh-14rem)]"
+             :class="!selectedId ? 'max-lg:hidden' : 'flex'">
+      
+      <template x-if="selectedDialog">
+        <div class="flex flex-col h-full">
+          <!-- Шапка диалога -->
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+            <div class="flex items-center gap-3">
+              <!-- Кнопка «Назад» для мобильных -->
+              <button type="button" @click="selectDialog(null)" class="lg:hidden inline-flex items-center gap-1 text-xs font-medium text-ink bg-brand-light px-2.5 py-1.5 rounded-control">
+                <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+                <span>Назад</span>
+              </button>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="font-heading text-base font-semibold" x-text="selectedDialog.client_name"></h2>
+                  <span class="text-[0.6875rem] px-2 py-0.5 rounded-full"
+                        :class="selectedDialog.status === 'open' ? 'bg-success-soft text-success' : 'bg-line text-ink-muted'"
+                        x-text="selectedDialog.status === 'open' ? 'Открыт' : 'Закрыт'"></span>
+                </div>
+                <p class="text-xs text-ink-muted" x-text="selectedDialog.client_phone"></p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" x-show="selectedDialog.status === 'open'" @click="closeDialog()" :disabled="closing" class="btn-outline !text-xs !h-8 !px-3">
+                <span x-text="closing ? 'Закрываем…' : 'Закрыть диалог'"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- История сообщений -->
+          <div id="crm-messages-container" class="flex-1 overflow-y-auto space-y-3 py-4 pr-1">
+            <div x-show="loadingMessages" class="py-8 text-center text-xs text-ink-muted">Загружаем сообщения…</div>
+            
+            <template x-for="m in messages" :key="m.id">
+              <div class="flex flex-col" :class="m.sender_type === 'staff' ? 'items-end' : 'items-start'">
+                <div class="flex items-center gap-2 text-[0.6875rem] text-ink-muted mb-1 px-1">
+                  <span class="font-medium" x-text="m.sender_name"></span>
+                  <span x-text="new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })"></span>
+                </div>
+                <div class="max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed"
+                     :class="m.sender_type === 'staff' ? 'bg-brand-dark text-brand-light rounded-tr-xs' : 'bg-brand-light text-ink rounded-tl-xs'">
+                  <!-- ЭКРАНИРОВАНИЕ: x-text защищает от XSS -->
+                  <p class="whitespace-pre-wrap break-words" x-text="m.text"></p>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Форма ответа -->
+          <form @submit.prevent="sendReply()" class="border-t border-line pt-3 flex gap-2">
+            <textarea x-model="replyText" @keydown.enter.prevent="!$event.shiftKey && sendReply()"
+                      rows="2" maxlength="2000" placeholder="Написать ответ клиенту (Enter для отправки)…"
+                      class="crm-field text-xs flex-1 resize-none h-16 py-2"></textarea>
+            <button type="submit" :disabled="sending || !replyText.trim()"
+                    class="btn-primary !h-16 !px-5 self-end">
+              <span x-text="sending ? '…' : 'Отправить'"></span>
+            </button>
+          </form>
+        </div>
+      </template>
+
+      <!-- Пустое состояние для десктопа, когда ничего не выбрано -->
+      <template x-if="!selectedDialog">
+        <div class="flex flex-col items-center justify-center h-full text-center text-ink-muted">
+          <svg class="size-12 text-line mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <p class="font-medium text-sm">Выберите диалог из списка слева</p>
+          <p class="text-xs text-ink-muted mt-1">Здесь отобразится переписка с покупателем</p>
+        </div>
+      </template>
+    </section>
+
+  </div>
+</main>
+
+<!-- @include crm-layout-end.html -->
+</body>
+</html>
