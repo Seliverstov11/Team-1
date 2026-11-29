@@ -67,8 +67,15 @@ export function initPageProgress() {
     bar.className = 'page-progress-bar'
     document.body.prepend(bar)
   }
+  // Круглая плашка со спиннером — при переходе, который дольше 0,35 с
+  const disc = document.createElement('div')
+  disc.className = 'nav-spinner'
+  disc.setAttribute('aria-hidden', 'true')
+  disc.innerHTML = '<span class="spinner"></span>'
+  document.body.append(disc)
 
   let timer = null
+  let discTimer = null
   let progress = 0
 
   function set(p) {
@@ -98,7 +105,20 @@ export function initPageProgress() {
     }
   }
 
+  function navigate() {
+    start()
+    clearTimeout(discTimer)
+    discTimer = setTimeout(() => disc.classList.add('is-visible'), 350)
+  }
+
+  function reset() {
+    clearTimeout(discTimer)
+    disc.classList.remove('is-visible')
+    done()
+  }
+
   document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     const a = e.target.closest('a')
     if (!a || a.target === '_blank' || a.hasAttribute('download')) return
     const href = a.getAttribute('href')
@@ -107,11 +127,48 @@ export function initPageProgress() {
       const u = new URL(a.href, location.origin)
       if (u.origin !== location.origin) return
       if (u.pathname === location.pathname && u.search === location.search) return
-      start()
+      navigate()
     } catch {}
   })
 
-  window.addEventListener('beforeunload', () => start())
+  window.addEventListener('beforeunload', () => navigate())
+  // «Назад» из кэша браузера (bfcache): страница возвращается как была — с полосой и спиннером. Сбрасываем.
+  window.addEventListener('pageshow', e => { if (e.persisted) reset() })
 
+  // Без переходов между страницами (Firefox) — мягкое появление контента
+  if (!('onpagereveal' in window)) document.documentElement.classList.add('page-enter')
+
+  initRipple()
   return { start, done }
+}
+
+// Волна от нажатия (Material ripple): кнопки, пункты нижней панели и всё с data-ripple
+const RIPPLE = '.btn-primary, .btn-outline, .btn-gold, .bnav-link, [data-ripple]'
+function initRipple() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  document.addEventListener('pointerdown', e => {
+    const el = e.target.closest(RIPPLE)
+    if (!el || el.disabled || el.classList.contains('is-disabled')) return
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative'
+    let box = el.querySelector(':scope > .ripple-box')
+    if (!box) {
+      box = document.createElement('span')
+      box.className = 'ripple-box'
+      el.append(box)
+    }
+    const r = el.getBoundingClientRect()
+    const size = Math.hypot(r.width, r.height) * 2
+    const wave = document.createElement('span')
+    wave.className = 'ripple'
+    wave.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px`
+    box.append(wave)
+    const release = () => {
+      wave.classList.add('is-out')
+      setTimeout(() => wave.remove(), 650)
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+  }, { passive: true })
 }

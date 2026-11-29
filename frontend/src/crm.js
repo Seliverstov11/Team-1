@@ -14,6 +14,7 @@ import {
   paymentKey,
 } from './orders.js'
 import { passwordProblems } from './password.js'
+import { dgisSearchUrl } from './dgis.js'
 import { fmt, formatPhone, isPhone, persisted, phoneDigits, save, initPageProgress } from './util.js'
 
 const params = new URLSearchParams(location.search)
@@ -180,6 +181,50 @@ document.addEventListener('alpine:init', () => {
     },
   })
 
+  // Привязка Telegram-бота: код → «Запустить» в боте → ждём, пока сервер увидит привязку
+  Alpine.store('telegram', {
+    open: false,
+    loading: false,
+    status: null,
+    link: null,
+    error: '',
+    timer: null,
+    async show() {
+      this.open = true
+      this.error = ''
+      this.link = null
+      await this.refresh()
+    },
+    async refresh() {
+      try { this.status = await api.telegramStatus() } catch (e) { this.error = e.message }
+    },
+    async createLink() {
+      this.loading = true
+      this.error = ''
+      try {
+        this.link = await api.telegramLink()
+        this.poll()
+      } catch (e) { this.error = e.message } finally { this.loading = false }
+    },
+    poll() {
+      clearInterval(this.timer)
+      let n = 0
+      this.timer = setInterval(async () => {
+        n++
+        await this.refresh()
+        if (this.status?.linked) this.link = null
+        if (this.status?.linked || n > 100 || !this.open) clearInterval(this.timer)
+      }, 3000)
+    },
+    async unlink() {
+      try { this.status = await api.telegramUnlink() } catch (e) { this.error = e.message }
+    },
+    close() {
+      this.open = false
+      clearInterval(this.timer)
+    },
+  })
+
   Alpine.store('crm', {
     page: document.body.dataset.page ?? '',
     ready: false,
@@ -276,6 +321,7 @@ document.addEventListener('alpine:init', () => {
       await api.logout()
       location.href = '/crm/login.html'
     },
+    dgisUrl: (city, address) => dgisSearchUrl(city, address),
     employee(id) { return this.employees.find(e => e.id === id) },
     employeeName(id) { return id ? this.employee(id)?.name ?? id : 'не назначен' },
     get assignees() { return this.employees.filter(e => e.is_active !== false && OFFICE.includes(e.role)) },

@@ -84,8 +84,9 @@ function endRequest() {
 
 const OFFLINE = 'Сервер недоступен. Проверьте, что backend запущен (cd backend && cargo run).'
 
-async function send(method, path, body, { auth = true, raw = false } = {}) {
-  startRequest()
+// quiet — фоновый запрос (подсказки адреса, опрос): без полосы загрузки сверху
+async function send(method, path, body, { auth = true, raw = false, quiet = false } = {}) {
+  if (!quiet) startRequest()
   try {
     const headers = {}
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -111,7 +112,7 @@ async function send(method, path, body, { auth = true, raw = false } = {}) {
     const text = await res.text()
     return text ? JSON.parse(text) : null
   } finally {
-    endRequest()
+    if (!quiet) endRequest()
   }
 }
 
@@ -246,6 +247,15 @@ export const api = {
   crmSupportMessages: did => request('GET', `/support/dialogs/${id(did)}/messages`),
   crmReplySupport: (did, text) => request('POST', `/support/dialogs/${id(did)}/messages`, { text }),
   crmCloseSupport: did => request('POST', `/support/dialogs/${id(did)}/close`, {}),
+
+  // 2ГИС: подсказки адреса (ключ на сервере) и точка магазина для карты
+  geoConfig: () => request('GET', '/geo/config', undefined, { quiet: true }),
+  geoSuggest: q => request('GET', `/geo/suggest${query({ q })}`, undefined, { quiet: true }),
+
+  // Telegram-бот: привязка сотрудника одноразовым кодом
+  telegramStatus: () => request('GET', '/telegram/status', undefined, { quiet: true }),
+  telegramLink: () => request('POST', '/telegram/link', {}),
+  telegramUnlink: () => request('DELETE', '/telegram/link'),
 
   // Сводка
   dashboard: period => request('GET', `/dashboard${query({ period })}`),

@@ -23,6 +23,30 @@
       <p class="mt-2 text-sm font-light text-ink-muted">Самовывоз бесплатно — заберите заказ, когда он в статусе «Собран»</p>
       <a :href="$store.contacts.map" target="_blank" rel="noopener" class="btn-outline mt-5">Открыть на карте 2ГИС</a>
     </div>
+    <!-- Карта 2ГИС (Maps API, ключ DGIS_MAP_KEY с сервера); грузится, когда доскроллили.
+         Без ключа — та же карточка с кнопками маршрута, без пустой карты. -->
+    <div x-data="shopMap('BAKELOOM — самовывоз')" class="card relative overflow-hidden p-0 md:row-span-2">
+      <div x-show="!noKey" x-ref="map" class="h-72 w-full md:h-full md:min-h-[22rem]" role="img" aria-label="Магазин на карте 2ГИС"></div>
+      <div x-show="!ready && !failed && !noKey" class="absolute inset-0 grid place-items-center bg-brand-light/70" aria-hidden="true">
+        <span class="spinner size-8"></span>
+      </div>
+      <div x-show="noKey || failed" x-cloak class="flex h-full min-h-72 flex-col justify-between gap-6 bg-[radial-gradient(circle_at_70%_30%,var(--color-brand-gold-soft),transparent_60%)] p-6 sm:p-8">
+        <div>
+          <p class="eyebrow">Как добраться</p>
+          <p class="mt-4 flex items-start gap-3 text-sm">
+            <svg class="mt-0.5 size-5 shrink-0 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+            <span x-text="$store.contacts.fullAddress"></span>
+          </p>
+          <p class="mt-2 text-sm font-light text-ink-muted">Постройте маршрут в 2ГИС — пешком, на машине или на автобусе</p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <a x-show="route" :href="route" target="_blank" rel="noopener" class="btn-primary">Маршрут в 2ГИС</a>
+          <a :href="$store.contacts.map" target="_blank" rel="noopener" class="btn-outline">Открыть в 2ГИС</a>
+        </div>
+      </div>
+      <a x-show="ready && route" x-cloak :href="route" target="_blank" rel="noopener"
+         class="btn-primary absolute bottom-4 left-4 z-[500] shadow-lift">Маршрут в 2ГИС</a>
+    </div>
     <div class="card p-6 sm:p-8">
       <p class="eyebrow">Телефон</p>
       <p class="mt-4 font-heading text-[1.625rem] font-medium" x-text="$store.contacts.phoneText"></p>

@@ -9,6 +9,7 @@ import { DELIVERY, FLOW, PAYMENT, STATUSES, paymentKey } from './orders.js'
 import { fmt, formatPhone, isPhone, persisted, save, initPageProgress } from './util.js'
 import { passwordProblems, passwordStrength } from './password.js'
 import { orderNextStep, shopInfo } from './shop-info.js'
+import { registerDgis } from './dgis.js'
 
 const params = new URLSearchParams(location.search)
 
@@ -905,6 +906,8 @@ window.bl = {
   groupMedia: categoryId => groupOfCategory(categoryId).media,
   section: id => groupById(id),
 }
+
+registerDgis(Alpine)
 
 window.Alpine = Alpine
 Alpine.start()

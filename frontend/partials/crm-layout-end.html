@@ -63,6 +63,10 @@
         <svg class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>
         Установить CRM как приложение
       </button>
+      <button type="button" @click="$store.crm.closeSheet(); $store.telegram.show()" class="flex min-h-12 items-center gap-3 rounded-card border border-line px-4 text-left text-[0.8125rem]">
+        <svg class="size-5 shrink-0 text-[#27A7E7]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.4 4.3 2.9 11.4c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.2-2.2 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.3c.3-1.3-.5-1.9-1-1.2Z"/></svg>
+        Подключить Telegram
+      </button>
       <a href="/" class="flex min-h-12 items-center gap-3 rounded-card border border-line px-4 text-[0.8125rem]">
         <svg class="size-5 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
         Открыть сайт магазина
@@ -99,6 +103,66 @@
     </ol>
     <p class="mt-3 text-[0.6875rem] text-ink-muted">В Chrome и других браузерах на iPhone пункт тоже в меню «Поделиться», но надёжнее Safari.</p>
     <button type="button" class="btn-primary mt-5 w-full" @click="$store.pwa.iosHint = false">Понятно</button>
+  </div>
+</div>
+</template>
+</div>
+
+<!-- Telegram-бот: привязка сотрудника одноразовым кодом (уведомления, статусы кнопками, ответы в поддержку) -->
+<div x-data>
+<template x-teleport="body">
+<div x-show="$store.telegram.open" x-cloak x-transition.opacity class="fixed inset-0 z-50 grid items-end bg-ink/45 backdrop-blur-[2px] sm:place-items-center"
+     @click.self="$store.telegram.close()" @keydown.escape.window="$store.telegram.close()">
+  <div role="dialog" aria-modal="true" aria-labelledby="tg-title" class="w-full rounded-t-[1.5rem] bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 shadow-lift sm:max-w-md sm:rounded-panel">
+    <div class="flex items-center gap-3">
+      <span class="grid size-12 shrink-0 place-items-center rounded-full bg-[#27A7E7] text-white">
+        <svg class="size-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.4 4.3 2.9 11.4c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.2-2.2 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14.3c.3-1.3-.5-1.9-1-1.2ZM9.6 14.1l8.3-7.6-6.6 8.6-.3 3.5-1.4-4.5Z"/></svg>
+      </span>
+      <div><h2 id="tg-title" class="crm-h2 !text-[1.25rem]">Telegram-бот</h2>
+        <p class="text-[0.6875rem] text-ink-muted">Новые заказы, смена статуса кнопками, ответы покупателям</p></div>
+    </div>
+
+    <div x-show="!$store.telegram.status && !$store.telegram.error" class="grid place-items-center py-8"><span class="spinner size-7"></span></div>
+
+    <template x-if="$store.telegram.status && !$store.telegram.status.enabled">
+      <p class="mt-4 rounded-card bg-brand-light p-4 text-[0.8125rem]">Бот ещё не настроен на сервере: нужен <code>TELEGRAM_BOT_TOKEN</code> (выдаёт @BotFather) и <code>TELEGRAM_CHAT_ID</code> рабочего чата. Инструкция — в README backend.</p>
+    </template>
+
+    <template x-if="$store.telegram.status?.enabled && $store.telegram.status.linked">
+      <div class="mt-4 space-y-3">
+        <p class="flex items-center gap-2 rounded-card bg-success-soft p-4 text-[0.8125rem]"><span class="text-success">✓</span> Ваш Telegram привязан. Нажимайте кнопки под заказами и отвечайте на сообщения поддержки прямо в чате.</p>
+        <a x-show="$store.telegram.status.bot_username" :href="`https://t.me/${$store.telegram.status.bot_username}`" target="_blank" rel="noopener" class="btn-outline w-full">Открыть бота</a>
+        <button type="button" class="w-full py-2 text-[0.75rem] text-error" @click="$store.telegram.unlink()">Отвязать Telegram</button>
+      </div>
+    </template>
+
+    <template x-if="$store.telegram.status?.enabled && !$store.telegram.status.linked">
+      <div class="mt-4 space-y-3 text-[0.8125rem]">
+        <ol x-show="!$store.telegram.link" class="space-y-2 text-ink-muted">
+          <li>1. Получите одноразовый код (действует 15 минут).</li>
+          <li>2. Откройте бота и нажмите «Запустить» — код подставится сам.</li>
+          <li>3. Готово: бот узнает вас и вашу роль в CRM.</li>
+        </ol>
+        <button x-show="!$store.telegram.link" type="button" class="btn-primary w-full" :disabled="$store.telegram.loading" @click="$store.telegram.createLink()">
+          <span x-show="$store.telegram.loading" class="spinner size-4"></span> Получить код
+        </button>
+        <template x-if="$store.telegram.link">
+          <div class="space-y-3">
+            <div class="rounded-card border border-dashed border-brand-gold bg-brand-gold-soft/60 p-4 text-center">
+              <p class="text-[0.6875rem] text-ink-muted">Код привязки</p>
+              <p class="mt-1 font-mono text-[1.75rem] tracking-[0.2em]" x-text="$store.telegram.link.code"></p>
+            </div>
+            <a x-show="$store.telegram.link.url" :href="$store.telegram.link.url" target="_blank" rel="noopener" class="btn-primary w-full">Открыть бота в Telegram</a>
+            <p class="text-center text-[0.6875rem] text-ink-muted" x-show="$store.telegram.link.bot_username">
+              или отправьте боту <b x-text="`@${$store.telegram.link.bot_username}`"></b> команду <code x-text="`/start ${$store.telegram.link.code}`"></code></p>
+            <p class="flex items-center justify-center gap-2 text-[0.6875rem] text-ink-muted"><span class="spinner size-3.5"></span> Ждём подтверждения из Telegram…</p>
+          </div>
+        </template>
+      </div>
+    </template>
+
+    <p x-show="$store.telegram.error" x-text="$store.telegram.error" class="mt-4 text-[0.8125rem] text-error"></p>
+    <button type="button" class="btn-outline mt-5 w-full" @click="$store.telegram.close()">Закрыть</button>
   </div>
 </div>
 </template>
