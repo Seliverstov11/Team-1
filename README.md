@@ -138,6 +138,11 @@ Telegram-бот на подставном Bot API, разбор ответов 2
 | Сайт и CRM | Vercel | `cd frontend && VITE_API_BASE=https://<api>/api npx vercel build --prod && npx vercel deploy --prebuilt --prod` |
 | База | Turso | миграции применяются при старте API |
 
+Адрес API встраивается в сайт при сборке (`VITE_API_BASE`). Если деплоить через Vercel без этой переменной
+(`vercel deploy` или кнопкой в панели), сайт будет искать API у себя и заказы не загрузятся. Чтобы обычный деплой
+работал, один раз задайте в Vercel: Settings → Environment Variables → `VITE_API_BASE` = `https://bakeloom-api.onrender.com/api`
+(Production). Команда из таблицы выше работает и без этого.
+
 Бесплатный тариф Render усыпляет API без запросов. Первый заход после перерыва занимает до минуты, сайт в это время
 показывает «Сервер просыпается…». Telegram-вебхук будит сервер сам.
 
