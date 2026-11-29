@@ -141,14 +141,9 @@
           <div class="space-y-1.5 text-ink-muted">
             <p><span class="text-ink" x-text="deliveryNames[o.delivery_method]"></span><span x-show="o.city" x-text="` · ${o.city}`"></span></p>
             <p x-show="o.delivery_address" x-text="o.delivery_address"></p>
-            <!-- 2ГИС: карта точки клиента и маршрут для курьера -->
+            <!-- 2ГИС: маршрут для курьера в точку клиента (или по адресу) -->
             <template x-if="o.delivery_method !== 'pickup' && o.delivery_address && o.delivery_address !== 'Уточнить у клиента'">
               <div class="mt-3 overflow-hidden rounded-card border border-line bg-surface text-ink">
-                <template x-if="o.delivery_lat != null">
-                  <div x-data="pointMap(o.delivery_lat, o.delivery_lon, o.delivery_address)" x-show="!noKey">
-                    <div x-ref="map" class="h-44 w-full bg-brand-light" role="img" aria-label="Точка доставки на карте 2ГИС"></div>
-                  </div>
-                </template>
                 <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                   <span class="flex min-w-0 items-center gap-2 text-[0.75rem]"><svg class="size-4 shrink-0 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                     <span x-text="o.delivery_lat != null ? 'Точка клиента в 2ГИС' : 'Адрес в 2ГИС'"></span></span>

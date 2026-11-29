@@ -91,26 +91,6 @@ export function registerDgis(Alpine) {
     },
   }))
 
-  // Мини-карта точки доставки в карточке заказа CRM: <div x-data="pointMap(lat, lon)">
-  Alpine.data('pointMap', (lat, lon, label = 'Доставка') => ({
-    ready: false,
-    noKey: false,
-    async init() {
-      const cfg = await geoConfig()
-      if (!cfg?.map_key) { this.noKey = true; return }
-      whenVisible(this.$refs.map, async () => {
-        try {
-          const { DG } = await loadDG()
-          const center = [lat, lon]
-          const map = DG.map(this.$refs.map, { key: cfg.map_key, center, zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
-          DG.marker(center).addTo(map).bindPopup(label)
-          keepSized(this.$refs.map, map, center)
-          this.ready = true
-        } catch (e) { console.warn('2ГИС: карта заказа не загрузилась', e) }
-      })
-    },
-  }))
-
   // Подсказки адреса: оформление на сайте и новый заказ в CRM. Читает и пишет form.city / form.address / form.lat / form.lon.
   Alpine.data('addressSuggest', () => ({
     enabled: false,
@@ -121,13 +101,9 @@ export function registerDgis(Alpine) {
     loading: false,
     timer: null,
     seq: 0,
-    map: null,
-    marker: null,
-    mapKey: null,
     async init() {
       const cfg = await geoConfig()
       this.enabled = Boolean(cfg?.suggest)
-      this.mapKey = cfg?.map_key ?? null
     },
     get searchUrl() { return dgisSearchUrl(this.form.city, this.form.address) },
     get outOfZone() { return this.picked?.in_zone === false && this.form.delivery_method === 'courier' },
@@ -167,7 +143,6 @@ export function registerDgis(Alpine) {
       this.picked = s
       this.open = false
       this.items = []
-      if (s.lat != null && this.mapKey) this.$nextTick(() => this.showPoint(s))
     },
     key(e) {
       if (!this.open) return
@@ -175,25 +150,6 @@ export function registerDgis(Alpine) {
       else if (e.key === 'ArrowUp') { e.preventDefault(); this.active = (this.active - 1 + this.items.length) % this.items.length }
       else if (e.key === 'Enter' && this.active >= 0) { e.preventDefault(); this.pick(this.active) }
       else if (e.key === 'Escape') { this.open = false }
-    },
-    async showPoint(s) {
-      // Мини-карта есть только там, где под неё есть место (оформление на сайте), в форме CRM — нет
-      if (!this.$refs.map) return
-      try {
-        const { DG } = await loadDG()
-        const el = this.$refs.map
-        // Блок с картой только что показан (x-show) — ждём, пока у него появится размер
-        for (let i = 0; i < 20 && !(el.clientWidth && el.clientHeight); i++) await new Promise(r => setTimeout(r, 50))
-        if (!this.map) {
-          this.map = DG.map(el, { key: this.mapKey, center: [s.lat, s.lon], zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
-          keepSized(el, this.map, () => this.marker?.getLatLng())
-        } else {
-          this.map.invalidateSize()
-          this.map.setView([s.lat, s.lon], 16)
-        }
-        this.marker?.remove()
-        this.marker = DG.marker([s.lat, s.lon]).addTo(this.map)
-      } catch (e) { console.warn('2ГИС: мини-карта не загрузилась', e) }
     },
   }))
 }
