@@ -43,6 +43,27 @@ export const dgisRouteUrl = (lat, lon) => `https://2gis.kz/directions/points/%7C
 export const orderRouteUrl = o =>
   o.delivery_lat != null && o.delivery_lon != null ? dgisRouteUrl(o.delivery_lat, o.delivery_lon) : dgisSearchUrl(o.city, o.delivery_address)
 
+// Карта, созданная в скрытом блоке (display: none, страница ещё грузится), получает размер 0×0:
+// тайлы не грузятся, центр уезжает в угол — серый квадрат. Создаём, когда блок виден и с размером,
+// а при каждом изменении размера пересчитываем карту.
+function whenVisible(el, cb) {
+  const io = new IntersectionObserver(entries => {
+    if (!entries.some(e => e.isIntersecting && e.boundingClientRect.width > 0 && e.boundingClientRect.height > 0)) return
+    io.disconnect()
+    cb()
+  }, { rootMargin: '200px' })
+  io.observe(el)
+}
+
+function keepSized(el, map, center) {
+  new ResizeObserver(() => {
+    if (!el.clientWidth || !el.clientHeight) return
+    map.invalidateSize()
+    const c = typeof center === 'function' ? center() : center
+    if (c) map.setView(c, map.getZoom(), { animate: false })
+  }).observe(el)
+}
+
 export function registerDgis(Alpine) {
   // Карта магазина на «Контактах»: <div x-data="shopMap" class="h-72"></div>
   Alpine.data('shopMap', (label = 'BAKELOOM') => ({
@@ -56,18 +77,17 @@ export function registerDgis(Alpine) {
       if (!shop) { this.failed = true; return }
       this.route = dgisRouteUrl(shop.lat, shop.lon)
       if (!cfg.map_key) { this.noKey = true; return }
-      // Не грузим карту, пока до неё не доскроллили
-      const io = new IntersectionObserver(async entries => {
-        if (!entries.some(e => e.isIntersecting)) return
-        io.disconnect()
+      // Не грузим карту, пока до неё не доскроллили и пока блок скрыт
+      whenVisible(this.$refs.map, async () => {
         try {
           const { DG } = await loadDG()
-          const map = DG.map(this.$refs.map, { key: cfg.map_key, center: [shop.lat, shop.lon], zoom: 16, fullscreenControl: false, scrollWheelZoom: false })
-          DG.marker([shop.lat, shop.lon]).addTo(map).bindPopup(label)
+          const center = [shop.lat, shop.lon]
+          const map = DG.map(this.$refs.map, { key: cfg.map_key, center, zoom: 16, fullscreenControl: false, scrollWheelZoom: false })
+          DG.marker(center).addTo(map).bindPopup(label)
+          keepSized(this.$refs.map, map, center)
           this.ready = true
         } catch (e) { console.warn('2ГИС: карта не загрузилась', e); this.failed = true }
-      }, { rootMargin: '200px' })
-      io.observe(this.$el)
+      })
     },
   }))
 
@@ -78,12 +98,16 @@ export function registerDgis(Alpine) {
     async init() {
       const cfg = await geoConfig()
       if (!cfg?.map_key) { this.noKey = true; return }
-      try {
-        const { DG } = await loadDG()
-        const map = DG.map(this.$refs.map, { key: cfg.map_key, center: [lat, lon], zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
-        DG.marker([lat, lon]).addTo(map).bindPopup(label)
-        this.ready = true
-      } catch (e) { console.warn('2ГИС: карта заказа не загрузилась', e) }
+      whenVisible(this.$refs.map, async () => {
+        try {
+          const { DG } = await loadDG()
+          const center = [lat, lon]
+          const map = DG.map(this.$refs.map, { key: cfg.map_key, center, zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
+          DG.marker(center).addTo(map).bindPopup(label)
+          keepSized(this.$refs.map, map, center)
+          this.ready = true
+        } catch (e) { console.warn('2ГИС: карта заказа не загрузилась', e) }
+      })
     },
   }))
 
@@ -157,8 +181,12 @@ export function registerDgis(Alpine) {
       if (!this.$refs.map) return
       try {
         const { DG } = await loadDG()
+        const el = this.$refs.map
+        // Блок с картой только что показан (x-show) — ждём, пока у него появится размер
+        for (let i = 0; i < 20 && !(el.clientWidth && el.clientHeight); i++) await new Promise(r => setTimeout(r, 50))
         if (!this.map) {
-          this.map = DG.map(this.$refs.map, { key: this.mapKey, center: [s.lat, s.lon], zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
+          this.map = DG.map(el, { key: this.mapKey, center: [s.lat, s.lon], zoom: 16, fullscreenControl: false, zoomControl: false, scrollWheelZoom: false })
+          keepSized(el, this.map, () => this.marker?.getLatLng())
         } else {
           this.map.invalidateSize()
           this.map.setView([s.lat, s.lon], 16)
