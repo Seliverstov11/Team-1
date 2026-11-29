@@ -55,7 +55,11 @@ curl -s localhost:8080/api/auth/login -H 'content-type: application/json' \
 | `DATABASE_PATH` | `data.db` | Файл локальной БД |
 | `BOOTSTRAP_PASSWORD` | — | Начальный пароль сотрудников. Без него вход сотрудников не настроен |
 | `WHOLESALE_ENABLED` | `false` | Опт. Заказчик хочет одну цену для всех (В3 27:47) |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | Уведомления о новых заказах (ФТ-М-13) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | — | Telegram-бот: накладная о новом заказе в рабочий чат (ФТ-М-13), кнопки, команды. См. «Telegram-бот» |
+| `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET` | — | Вебхук вместо опроса (для Render). Секрет любой: Telegram получает его хеш |
+| `SITE_URL` | — | Адрес сайта для кнопки «Открыть в CRM» (только https) |
+| `DGIS_API_KEY` | — | 2ГИС Places API: подсказки адреса, ключ остаётся на сервере |
+| `DGIS_MAP_KEY` | — | Ключ карты 2ГИС для браузера (ограничьте доменом сайта) |
 | `SHOP_NAME`, `SHOP_BIN`, `SHOP_ADDRESS` | `BAKELOOM` | Реквизиты в накладной |
 | `SESSION_DAYS` | `30` | Сколько действует вход |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | — | Turso для задеплоенного демо |

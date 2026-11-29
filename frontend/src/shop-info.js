@@ -5,11 +5,11 @@
 export const SHOP = {
   name: 'BAKELOOM',
   address: 'Абылай хана, 50',       // SHOP_ADDRESS от заказчика, 18.11
-  city: null,                        // город самовывоза — уточнить у заказчика
-  phone: null,                       // '+7 (7XX) XXX-XX-XX' — уточнить у заказчика
+  city: 'Астана',                    // курьер по Астане (ТЗ ФТ-О-04), точка 2ГИС — Астана
+  phone: '+7 (771) 516-94-21',       // от заказчика, 29.11
   whatsapp: null,                    // номер для wa.me, если отличается от телефона (ФТ-С-02)
   email: null,
-  hours: 'Ежедневно 9:00 — 21:00',   // уточнить у заказчика
+  hours: 'Ежедневно 9:00 — 21:00',
   instagram: null,                   // 'bakeloom.kz' без @
   chatWhatsappUrl: 'https://chat.whatsapp.com/BlkPTekTfsXGVRMwxixAoP',
 }
@@ -25,7 +25,7 @@ export const shopInfo = {
   get chat() { return SHOP.chatWhatsappUrl },
   get mailto() { return SHOP.email ? `mailto:${SHOP.email}` : null },
   get map() { return `https://2gis.kz/search/${encodeURIComponent([SHOP.city ?? 'Казахстан', SHOP.address].join(', '))}` },
-  get complete() { return Boolean(SHOP.phone && SHOP.city) },
+  get complete() { return Boolean(SHOP.phone) },
 }
 
 // Что сейчас с заказом — человеческими словами, для покупателя (отслеживание, профиль, экран «Заказ принят»)

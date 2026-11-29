@@ -1,4 +1,3 @@
-<!-- Полоса-предупреждение: заказчик не должен принять заглушки за свой ассортимент -->
 <a href="#main" class="sr-only z-[60] rounded-control bg-brand-dark px-4 py-2 text-brand-light focus:not-sr-only focus:fixed focus:left-3 focus:top-3">К содержимому</a>
 
 <!-- Тонкая полоса прогресса перехода сверху -->
@@ -11,13 +10,7 @@
   <span class="font-medium text-ink">Сервер просыпается, ещё пару секунд…</span>
 </div>
 
-<div class="bg-brand-dark-hover px-4 py-2 text-center text-[0.6875rem] leading-snug tracking-[0.06em] text-brand-gold-light sm:px-5 sm:tracking-[0.08em]">
-  <span class="caps mr-2 rounded-full bg-brand-gold px-2 py-0.5 text-[0.5625rem] text-brand-dark-hover">Тест</span>
-  <span class="sm:hidden">Каталог заказчика, фото — рендеры по размерам. Тестовые заказы попадают в CRM</span>
-  <span class="hidden sm:inline">Каталог, цены и остатки — из таблицы заказчика, фото товаров — рендеры по названию и размерам. Тестовые заказы попадают в общую базу и видны в CRM</span>
-</div>
-
-<div x-data class="mx-auto flex min-h-[calc(100dvh-2.25rem)] w-full max-w-[100rem] gap-5 p-3 sm:p-5">
+<div x-data class="mx-auto flex min-h-dvh w-full max-w-[100rem] gap-5 p-3 sm:p-5">
 
   <!-- Затемнение под выдвижным меню. Бургера на узких экранах нет (решение заказчика, #47): навигация — нижняя панель -->
   <div x-show="$store.ui.drawer" x-cloak x-transition.opacity class="fixed inset-0 z-40 bg-ink/45 backdrop-blur-[2px] lg:hidden"
@@ -88,10 +81,9 @@
       <a href="/contacts.html" class="nav-link" data-nav="contacts">Контакты</a>
     </nav>
 
-    <div class="mt-auto border-t border-on-dark-line pt-6">
-      <p class="font-heading text-[1.375rem] font-medium text-brand-gold-light">+7 (700) 000-00-00</p>
-      <p class="caps mt-1 text-[0.625rem] tracking-[0.18em] text-on-dark-muted">Ежедневно 9:00 — 21:00</p>
-      <span class="demo-tag mt-3">Демо-контакты</span>
+    <div x-data class="mt-auto border-t border-on-dark-line pt-6">
+      <a :href="$store.contacts.tel" class="font-heading text-[1.375rem] font-medium text-brand-gold-light hover:text-brand-gold" x-text="$store.contacts.phoneText"></a>
+      <p class="caps mt-1 text-[0.625rem] tracking-[0.18em] text-on-dark-muted" x-text="$store.contacts.hours"></p>
     </div>
   </aside>
 
