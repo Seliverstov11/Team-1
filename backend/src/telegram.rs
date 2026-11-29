@@ -643,12 +643,16 @@ async fn run(bot: &'static Bot, db: Db) {
     let cfg = crate::config::get();
     match (&cfg.telegram_webhook_url, &cfg.telegram_webhook_secret) {
         (Some(url), Some(secret)) => {
-            let body = json!({ "url": url, "secret_token": secret, "allowed_updates": ["message", "callback_query"] });
+            let body = json!({ "url": url, "secret_token": webhook_token(secret),
+                               "allowed_updates": ["message", "callback_query"] });
             match bot.call("setWebhook", body).await {
-                Ok(_) => tracing::info!("Telegram-бот: вебхук {url}"),
-                Err(e) => tracing::warn!("Telegram-бот: вебхук не установлен: {e}"),
+                Ok(_) => {
+                    tracing::info!("Telegram-бот: вебхук {url}");
+                    return;
+                }
+                // Бот не должен молчать: вебхук не принят — работаем опросом.
+                Err(e) => tracing::warn!("Telegram-бот: вебхук не установлен ({e}) — работаю опросом"),
             }
-            return;
         }
         (Some(_), None) => tracing::warn!("TELEGRAM_WEBHOOK_URL без TELEGRAM_WEBHOOK_SECRET небезопасен — работаю опросом"),
         _ => {}
@@ -681,6 +685,13 @@ async fn run(bot: &'static Bot, db: Db) {
 
 // ─── HTTP: вебхук и привязка из CRM ──────────────────────────────────────────
 
+/// Telegram принимает в secret_token только A-Z, a-z, 0-9, «_» и «-». Секрет из
+/// панели хостинга (кнопка Generate в Render) бывает с «+», «/», «=» — и вебхук
+/// не ставится. Поэтому Telegram получает sha256 секрета в hex: подходит любой.
+pub fn webhook_token(secret: &str) -> String {
+    crate::auth::token_hash(secret)
+}
+
 pub fn router() -> Router<Db> {
     Router::new()
         .route("/webhook", post(webhook))
@@ -693,7 +704,7 @@ async fn webhook(State(db): State<Db>, headers: HeaderMap, Json(u): Json<Value>)
         return StatusCode::NOT_FOUND;
     };
     let got = headers.get("x-telegram-bot-api-secret-token").and_then(|v| v.to_str().ok());
-    if got != Some(secret) {
+    if got != Some(webhook_token(secret).as_str()) {
         return StatusCode::FORBIDDEN;
     }
     if let Ok(upd) = serde_json::from_value::<Update>(u) {
@@ -776,6 +787,14 @@ mod tests {
         assert!(c.chars().count() < 4096);
         assert!(c.ends_with("полный состав — в CRM"));
         assert_eq!(super::clip("коротко"), "коротко");
+    }
+
+    #[test]
+    fn секрет_вебхука_всегда_в_допустимых_символах() {
+        let t = super::webhook_token("aB+/x==9 любой секрет");
+        assert_eq!(t.len(), 64);
+        assert!(t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+        assert_eq!(t, super::webhook_token("aB+/x==9 любой секрет"));
     }
 
     #[test]
