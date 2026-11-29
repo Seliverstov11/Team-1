@@ -23,7 +23,7 @@ cd frontend && npm start                             # http://localhost:5174, CR
 
 Dev-сервер проксирует `/api/*` на backend (`vite.config.js`), поэтому коллегам в сети нужен только порт 5174.
 Другой адрес backend — `BAKELOOM_API=http://host:8080 npm start`; для собранной версии на другом домене —
-`VITE_API_BASE=https://api.example.kz/api npm run build`.
+`VITE_API_BASE=https://api.example.kz/api npm run build` (стенд на Vercel — см. «Деплой» в корневом README).
 Сбросить данные к исходным — остановить backend, удалить `backend/data.db*`, запустить снова.
 
 ### Входы
