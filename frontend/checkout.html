@@ -132,9 +132,6 @@
                 </ul>
                 <span class="text-xs text-error" x-text="errors.address" x-show="errors.address"></span>
                 <p x-show="outOfZone" x-cloak class="text-xs text-ink-muted">Адрес за пределами Щучинска — курьер по тарифу межгорода, 2 500 ₸</p>
-                <div x-show="mapKey && picked?.lat != null" x-cloak x-transition.opacity class="overflow-hidden rounded-xl border border-line">
-                  <div x-ref="map" class="h-44 w-full bg-brand-light" aria-label="Точка доставки на карте 2ГИС"></div>
-                </div>
                 <a x-show="searchUrl" x-cloak :href="searchUrl" target="_blank" rel="noopener" class="inline-flex w-fit items-center gap-1.5 text-xs text-ink-muted underline-offset-4 hover:text-brand-dark hover:underline">
                   <svg class="size-3.5 text-brand-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
                   Проверить адрес на карте 2ГИС
