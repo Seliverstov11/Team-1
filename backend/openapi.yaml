@@ -717,7 +717,7 @@ paths:
                 properties:
                   suggest: { type: boolean, description: Задан DGIS_API_KEY — подсказки адреса работают }
                   map_key: { type: string, nullable: true, description: Браузерный ключ карты 2ГИС (DGIS_MAP_KEY), ограничен доменом }
-                  city: { type: string, example: Астана }
+                  city: { type: string, example: Щучинск }
                   shop: { $ref: "#/components/schemas/GeoPoint" }
   /api/geo/suggest:
     get:
@@ -725,7 +725,7 @@ paths:
       summary: Подсказки адреса доставки из 2ГИС (Places API через сервер, ключ не уходит в браузер)
       security: []
       parameters:
-        - { name: q, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 120 }, example: "Астана, Кенесары 40" }
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 120 }, example: "Щучинск, Абылай хана 50" }
       responses:
         "200":
           description: До 7 подсказок; без ключа — enabled=false и пустой список
@@ -742,11 +742,11 @@ paths:
                       type: object
                       required: [address]
                       properties:
-                        address: { type: string, example: "Кенесары, 40" }
-                        subtitle: { type: string, nullable: true, example: "Астана, Кенесары, 40" }
+                        address: { type: string, example: "улица Абылай хана, 50" }
+                        subtitle: { type: string, nullable: true, example: "Щучинск, улица Абылай хана, 50" }
                         lat: { type: number, nullable: true }
                         lon: { type: number, nullable: true }
-                        in_zone: { type: boolean, nullable: true, description: Внутри Астаны — курьер 1 200 ₸ }
+                        in_zone: { type: boolean, nullable: true, description: Внутри Щучинска — курьер 1 200 ₸ }
 
 components:
   securitySchemes:
@@ -784,8 +784,8 @@ components:
       type: object
       required: [lat, lon]
       properties:
-        lat: { type: number, example: 51.144935 }
-        lon: { type: number, example: 71.51113 }
+        lat: { type: number, example: 52.937183 }
+        lon: { type: number, example: 70.203691 }
     Error:
       type: object
       properties: { error: { type: string, example: "заказ оплачен — сначала оформите возврат, затем отмену" } }
@@ -923,6 +923,8 @@ components:
         city: { type: string, nullable: true }
         delivery_method: { $ref: "#/components/schemas/DeliveryMethod" }
         delivery_address: { type: string, nullable: true }
+        delivery_lat: { type: number, nullable: true, example: 52.937183, description: Точка доставки из подсказки 2ГИС — вместе с delivery_lon }
+        delivery_lon: { type: number, nullable: true, example: 70.203691 }
         is_urgent: { type: boolean }
         is_problem: { type: boolean }
         problem_note: { type: string, nullable: true, example: "Не хватает: Сливки 33 % — 1.000 шт" }
@@ -984,10 +986,12 @@ components:
         client_phone: { type: string }
         client_id: { type: string, description: Только сотрудник — заказ за клиента с его ценами }
         source: { allOf: [{ $ref: "#/components/schemas/Channel" }], description: Только сотрудник. С сайта всегда site }
-        city: { type: string, example: Астана }
+        city: { type: string, example: Щучинск }
         delivery_method: { $ref: "#/components/schemas/DeliveryMethod" }
         delivery_address: { type: string, description: Обязателен для доставки с сайта (ФТ-О-02) }
-        delivery: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Только сотрудник. Для заказа с сайта сервер считает сам: самовывоз — 0, курьер по Астане — 1200, остальное — 2500" }
+        delivery_lat: { type: number, nullable: true, example: 52.937183, description: Точка доставки из подсказки 2ГИС — вместе с delivery_lon }
+        delivery_lon: { type: number, nullable: true, example: 70.203691 }
+        delivery: { allOf: [{ $ref: "#/components/schemas/Money" }], description: "Только сотрудник. Для заказа с сайта сервер считает сам: самовывоз — 0, курьер по Щучинску — 1200, остальное — 2500" }
         payment_method: { $ref: "#/components/schemas/PaymentMethod" }
         note: { type: string }
         is_urgent: { type: boolean, description: Только сотрудник }
@@ -1008,6 +1012,8 @@ components:
         city: { type: string }
         delivery_method: { $ref: "#/components/schemas/DeliveryMethod" }
         delivery_address: { type: string }
+        delivery_lat: { type: number, nullable: true, example: 52.937183, description: Точка доставки из подсказки 2ГИС — вместе с delivery_lon }
+        delivery_lon: { type: number, nullable: true, example: 70.203691 }
         delivery: { $ref: "#/components/schemas/Money" }
     ConfirmPayment:
       type: object

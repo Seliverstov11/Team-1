@@ -263,7 +263,8 @@ pub fn order_keyboard(bot: &Bot, d: &OrderDetail) -> Value {
     if o.delivery_method != "pickup"
         && let Some(a) = o.delivery_address.as_deref().filter(|a| !a.trim().is_empty() && *a != "Уточнить у клиента")
     {
-        links.push(json!({ "text": "🗺 Маршрут в 2ГИС", "url": crate::geo::dgis_link(o.city.as_deref(), a) }));
+        let url = crate::geo::order_route(o.delivery_lat, o.delivery_lon, o.city.as_deref(), a);
+        links.push(json!({ "text": "🗺 Маршрут в 2ГИС", "url": url }));
     }
     rows.push(links);
     if let Some(site) = bot.site() {

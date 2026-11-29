@@ -7,7 +7,8 @@
 //!   сервер: ключ DGIS_API_KEY остаётся на сервере и не попадает в браузер.
 //!   Бесплатный демо-ключ — platform.2gis.ru (НФТ-04: только бесплатное).
 //!   Без ключа подсказок нет, адрес вводится как раньше.
-//! - Ссылка «Маршрут в 2ГИС» для курьера — в CRM и в Telegram-уведомлении.
+//! - Ссылка «Маршрут в 2ГИС» для курьера — в CRM и в Telegram-уведомлении: в точку
+//!   из подсказки (сохраняется с заказом), без неё — поиск по адресу.
 
 use std::time::Duration;
 
@@ -21,32 +22,46 @@ use serde_json::Value;
 
 use crate::{db::Db, error::ApiResult};
 
-/// Магазин для карты: проспект Абылай хана, 50, Астана. Точка — по улице,
-/// уточнить у заказчика вместе с городом самовывоза (shop-info.js).
-pub const SHOP_LAT: f64 = 51.144935;
-pub const SHOP_LON: f64 = 71.511130;
+/// Город магазина и курьерской доставки.
+pub const CITY: &str = "Щучинск";
 
-/// Зона курьерской доставки — Астана (ФТ-О-04: курьер по Астане 1 200 ₸).
-/// Прямоугольник с запасом по границам города.
-pub fn in_astana(lat: f64, lon: f64) -> bool {
-    (50.98..=51.32).contains(&lat) && (71.18..=71.78).contains(&lon)
+/// Магазин: Щучинск, улица Абылай хана, 50 — точка из 2ГИС.
+pub const SHOP_LAT: f64 = 52.937183;
+pub const SHOP_LON: f64 = 70.203691;
+
+/// Город — Щучинск (пустой тоже: по умолчанию доставка по городу магазина).
+/// Курьер по Щучинску 1 200 ₸, в другие города — 2 500 ₸ (ФТ-О-04).
+pub fn is_local_city(city: Option<&str>) -> bool {
+    city.map(str::trim).filter(|c| !c.is_empty()).is_none_or(|c| {
+        let c = c.to_lowercase();
+        c.contains("щучинск") || c.contains("shchuchinsk") || c.contains("shuchinsk")
+    })
 }
 
-/// Поиск адреса в 2ГИС: Астана — в городе, остальное — по всему Казахстану.
+/// Точка внутри Щучинска — прямоугольник с запасом по границам города.
+pub fn in_zone(lat: f64, lon: f64) -> bool {
+    (52.89..=52.98).contains(&lat) && (70.12..=70.29).contains(&lon)
+}
+
+/// Поиск адреса в 2ГИС с городом: без города — Щучинск.
 pub fn dgis_link(city: Option<&str>, address: &str) -> String {
-    let city = city.map(str::trim).filter(|c| !c.is_empty());
-    let astana = city.is_none_or(|c| {
-        let c = c.to_lowercase();
-        c.contains("астана") || c.contains("astana")
-    });
-    let (base, query) = if astana {
-        ("https://2gis.kz/astana/search/", address.trim().to_string())
-    } else {
-        ("https://2gis.kz/search/", format!("{}, {}", city.unwrap_or_default(), address.trim()))
-    };
-    let mut u = reqwest::Url::parse(base).expect("постоянный адрес");
-    u.path_segments_mut().expect("https-адрес").pop_if_empty().push(&query);
+    let city = city.map(str::trim).filter(|c| !c.is_empty()).unwrap_or(CITY);
+    let mut u = reqwest::Url::parse("https://2gis.kz/search/").expect("постоянный адрес");
+    u.path_segments_mut().expect("https-адрес").pop_if_empty().push(&format!("{city}, {}", address.trim()));
     u.to_string()
+}
+
+/// Маршрут в 2ГИС до точки: «откуда» 2ГИС подставит сам — текущее место.
+pub fn dgis_route(lat: f64, lon: f64) -> String {
+    format!("https://2gis.kz/directions/points/%7C{lon}%2C{lat}")
+}
+
+/// Ссылка «Маршрут в 2ГИС» для заказа: в точку, если она есть, иначе поиск по адресу.
+pub fn order_route(lat: Option<f64>, lon: Option<f64>, city: Option<&str>, address: &str) -> String {
+    match lat.zip(lon) {
+        Some((a, b)) => dgis_route(a, b),
+        None => dgis_link(city, address),
+    }
 }
 
 pub fn router() -> Router<Db> {
@@ -73,7 +88,7 @@ async fn config() -> Json<GeoConfig> {
     Json(GeoConfig {
         suggest: crate::config::get().dgis_api_key.is_some(),
         map_key: crate::config::get().dgis_map_key.clone(),
-        city: "Астана",
+        city: CITY,
         shop: Point { lat: SHOP_LAT, lon: SHOP_LON },
     })
 }
@@ -91,7 +106,7 @@ pub struct Suggestion {
     pub subtitle: Option<String>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
-    /// Внутри Астаны — курьер за 1 200 ₸; снаружи — межгород.
+    /// Внутри Щучинска — курьер за 1 200 ₸; снаружи — межгород.
     pub in_zone: Option<bool>,
 }
 
@@ -115,7 +130,7 @@ pub fn parse_suggestions(v: &Value) -> Vec<Suggestion> {
             let subtitle = full.filter(|f| f != &name).or_else(|| i["purpose_name"].as_str().map(str::to_string));
             let lat = i["point"]["lat"].as_f64();
             let lon = i["point"]["lon"].as_f64();
-            let in_zone = lat.zip(lon).map(|(a, b)| in_astana(a, b));
+            let in_zone = lat.zip(lon).map(|(a, b)| in_zone(a, b));
             Some(Suggestion { address: name, subtitle, lat, lon, in_zone })
         })
         .take(7)
@@ -174,34 +189,38 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn ссылка_2гис_астана_и_межгород() {
+    fn ссылки_2гис_поиск_и_маршрут() {
         assert_eq!(
-            dgis_link(Some("Астана"), "ул. Тестовая, 1"),
-            "https://2gis.kz/astana/search/%D1%83%D0%BB.%20%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D0%B0%D1%8F,%201"
+            dgis_link(None, "Абылай хана, 50"),
+            "https://2gis.kz/search/%D0%A9%D1%83%D1%87%D0%B8%D0%BD%D1%81%D0%BA,%20%D0%90%D0%B1%D1%8B%D0%BB%D0%B0%D0%B9%20%D1%85%D0%B0%D0%BD%D0%B0,%2050"
         );
-        assert!(dgis_link(None, "Кенесары 40").starts_with("https://2gis.kz/astana/search/"));
-        assert!(dgis_link(Some("Алматы"), "Абая 10").starts_with("https://2gis.kz/search/%D0%90%D0%BB%D0%BC%D0%B0%D1%82%D1%8B"));
+        assert!(dgis_link(Some("Кокшетау"), "Абая 10").starts_with("https://2gis.kz/search/%D0%9A%D0%BE%D0%BA%D1%88%D0%B5%D1%82%D0%B0%D1%83"));
+        assert_eq!(dgis_route(52.937183, 70.203691), "https://2gis.kz/directions/points/%7C70.203691%2C52.937183");
+        assert_eq!(order_route(Some(52.9), Some(70.2), None, "x"), "https://2gis.kz/directions/points/%7C70.2%2C52.9");
+        assert!(order_route(None, None, Some("Щучинск"), "Ленина 1").starts_with("https://2gis.kz/search/"));
     }
 
     #[test]
-    fn зона_доставки() {
-        assert!(in_astana(SHOP_LAT, SHOP_LON));
-        assert!(in_astana(51.128, 71.430)); // Байтерек
-        assert!(!in_astana(43.238, 76.889)); // Алматы
+    fn город_и_зона_доставки() {
+        assert!(in_zone(SHOP_LAT, SHOP_LON));
+        assert!(!in_zone(51.128, 71.430)); // Астана
+        assert!(!in_zone(53.284, 69.396)); // Кокшетау
+        assert!(is_local_city(None) && is_local_city(Some(" ")) && is_local_city(Some("г. Щучинск")));
+        assert!(!is_local_city(Some("Астана")));
     }
 
     #[test]
     fn разбор_подсказок_2гис() {
         let v = json!({ "meta": { "code": 200 }, "result": { "items": [
-            { "type": "building", "name": "Кенесары, 40", "address_name": "Кенесары, 40",
-              "full_name": "Астана, Кенесары, 40", "point": { "lat": 51.1655, "lon": 71.4272 } },
+            { "type": "building", "name": "Абылай хана, 50", "address_name": "Абылай хана, 50",
+              "full_name": "Щучинск, Абылай хана, 50", "point": { "lat": 52.937183, "lon": 70.203691 } },
             { "type": "street", "name": "Абая", "full_name": "Алматы, Абая", "point": { "lat": 43.24, "lon": 76.9 } },
             { "type": "adm_div", "name": "" }
         ] } });
         let s = parse_suggestions(&v);
         assert_eq!(s.len(), 2);
-        assert_eq!(s[0].address, "Кенесары, 40");
-        assert_eq!(s[0].subtitle.as_deref(), Some("Астана, Кенесары, 40"));
+        assert_eq!(s[0].address, "Абылай хана, 50");
+        assert_eq!(s[0].subtitle.as_deref(), Some("Щучинск, Абылай хана, 50"));
         assert_eq!(s[0].in_zone, Some(true));
         assert_eq!(s[1].in_zone, Some(false));
         assert!(parse_suggestions(&json!({ "meta": { "code": 403 } })).is_empty());

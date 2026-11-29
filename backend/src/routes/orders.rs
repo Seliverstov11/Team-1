@@ -535,6 +535,11 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
         (None, _, Some(_)) => Some(ADDRESS_UNKNOWN.to_string()),
         (None, _, None) => return Err(bad("для доставки нужен адрес или пункт выдачи")),
     };
+    // Самовывоз и «Уточнить у клиента» — без точки.
+    let point = match delivery_point(body.delivery_lat, body.delivery_lon)? {
+        Some(p) if delivery_method != "pickup" && address.as_deref() != Some(ADDRESS_UNKNOWN) => Some(p),
+        _ => None,
+    };
     let payment_method = body.payment_method.as_deref().unwrap_or("none").to_string();
     if payment_method == "online" {
         return Err(bad("онлайн-оплаты в магазине нет: наличные или перевод Kaspi"));
@@ -615,8 +620,9 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
     tx.execute(
         "INSERT INTO orders (id, order_no, client_id, client_name, client_phone, source, channel,
                              city, delivery_method, delivery_address, delivery_tiyn,
-                             payment_method, note, is_urgent, assigned_to, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16)",
+                             payment_method, note, is_urgent, assigned_to, created_at, updated_at,
+                             delivery_lat, delivery_lon)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?16,?17,?18)",
         libsql::params![
             order_id.clone(),
             order_no.clone(),
@@ -633,7 +639,9 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
             body.note.clone(),
             body.is_urgent.unwrap_or(false) as i64,
             assigned,
-            ts.clone()
+            ts.clone(),
+            point.map(|p| p.0),
+            point.map(|p| p.1)
         ],
     )
     .await?;
@@ -680,17 +688,24 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
     Ok(Json(d))
 }
 
+/// Точка доставки из подсказки 2ГИС: обе координаты или ни одной, в пределах Земли.
+fn delivery_point(lat: Option<f64>, lon: Option<f64>) -> ApiResult<Option<(f64, f64)>> {
+    match (lat, lon) {
+        (None, None) => Ok(None),
+        (Some(a), Some(b)) if (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&b) => Ok(Some((a, b))),
+        (Some(_), Some(_)) => Err(bad("точка доставки: широта от -90 до 90, долгота от -180 до 180")),
+        _ => Err(bad("точка доставки: нужны обе координаты — delivery_lat и delivery_lon")),
+    }
+}
+
 /// Тариф доставки для заказа с сайта — по условиям магазина (ФТ-О-04):
-/// самовывоз бесплатно, курьер по Астане 1 200 ₸, остальное — межгород 2 500 ₸.
+/// самовывоз бесплатно, курьер по Щучинску 1 200 ₸, остальное — межгород 2 500 ₸.
 /// Менеджер может поправить стоимость в карточке заказа.
 pub fn site_delivery(method: &str, city: Option<&str>) -> i64 {
-    let astana = city.map(str::trim).filter(|c| !c.is_empty()).is_none_or(|c| {
-        let c = c.to_lowercase();
-        c.contains("астана") || c.contains("astana")
-    });
+    let local = crate::geo::is_local_city(city);
     match method {
         "pickup" => 0,
-        "courier" if astana => 120_000,
+        "courier" if local => 120_000,
         _ => 250_000,
     }
 }
@@ -722,6 +737,8 @@ async fn update_order(
         || b.city.is_some()
         || b.delivery_method.is_some()
         || b.delivery_address.is_some()
+        || b.delivery_lat.is_some()
+        || b.delivery_lon.is_some()
         || b.delivery.is_some();
     if office_only {
         staff.require(OFFICE)?;
@@ -767,7 +784,13 @@ async fn update_order(
     if let Some(n) = &b.note {
         tx.execute("UPDATE orders SET note = ?1, updated_at = ?2 WHERE id = ?3", libsql::params![n.clone(), ts.clone(), id.clone()]).await?;
     }
-    if b.city.is_some() || b.delivery_method.is_some() || b.delivery_address.is_some() || b.delivery.is_some() {
+    if b.city.is_some()
+        || b.delivery_method.is_some()
+        || b.delivery_address.is_some()
+        || b.delivery.is_some()
+        || b.delivery_lat.is_some()
+        || b.delivery_lon.is_some()
+    {
         if !BEFORE_HANDOVER.contains(&cur.status.as_str()) {
             return Err(ApiError::Conflict("заказ уже передан — доставку менять поздно".into()));
         }
@@ -776,14 +799,31 @@ async fn update_order(
             return Err(bad(format!("неизвестный способ получения: {method}")));
         }
         let address = b.delivery_address.clone().or(cur.delivery_address.clone());
+        // Новая точка — из подсказки; сменили адрес без точки или перешли на самовывоз —
+        // старая точка уже не про этот адрес, убираем.
+        let point = match delivery_point(b.delivery_lat, b.delivery_lon)? {
+            Some(p) => Some(p),
+            None if b.delivery_address.is_some() => None,
+            None => cur.delivery_lat.zip(cur.delivery_lon),
+        };
+        let point = point.filter(|_| method != "pickup");
         let delivery = match &b.delivery {
             Some(v) => parse_tiyn(v).map_err(|e| bad(format!("доставка: {e}")))?,
             None => cur.delivery_tiyn,
         };
         tx.execute(
             "UPDATE orders SET city = IFNULL(?1, city), delivery_method = ?2, delivery_address = ?3,
-                               delivery_tiyn = ?4, updated_at = ?5 WHERE id = ?6",
-            libsql::params![b.city.clone(), method.clone(), address.clone(), delivery, ts.clone(), id.clone()],
+                               delivery_tiyn = ?4, updated_at = ?5, delivery_lat = ?7, delivery_lon = ?8 WHERE id = ?6",
+            libsql::params![
+                b.city.clone(),
+                method.clone(),
+                address.clone(),
+                delivery,
+                ts.clone(),
+                id.clone(),
+                point.map(|p| p.0),
+                point.map(|p| p.1)
+            ],
         )
         .await?;
         recalc_totals(&tx, &id, &ts).await?;
@@ -1421,9 +1461,9 @@ mod tests {
     #[test]
     fn доставка_с_сайта_по_тарифу() {
         assert_eq!(site_delivery("pickup", Some("Алматы")), 0);
-        assert_eq!(site_delivery("courier", Some("Астана")), 120_000);
+        assert_eq!(site_delivery("courier", Some("Щучинск")), 120_000);
         assert_eq!(site_delivery("courier", None), 120_000);
-        assert_eq!(site_delivery("courier", Some("Алматы")), 250_000);
-        assert_eq!(site_delivery("cdek", Some("Астана")), 250_000);
+        assert_eq!(site_delivery("courier", Some("Астана")), 250_000);
+        assert_eq!(site_delivery("cdek", Some("Щучинск")), 250_000);
     }
 }
