@@ -191,7 +191,7 @@
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[0.75rem]">Город</span>
-            <input type="text" x-model="form.city" class="crm-field" placeholder="Астана" />
+            <input type="text" x-model="form.city" class="crm-field" placeholder="Щучинск" />
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[0.75rem]">Получение</span>
@@ -202,10 +202,29 @@
           </label>
           <template x-if="form.delivery_method !== 'pickup'">
             <div class="contents">
-              <label class="flex flex-col gap-1.5">
-                <span class="text-[0.75rem]">Адрес или пункт выдачи</span>
-                <input type="text" x-model="form.address" class="crm-field" placeholder="Улица, дом / ПВЗ" />
-              </label>
+              <!-- Адрес с подсказками 2ГИС: точка сохраняется с заказом для «Маршрута в 2ГИС» -->
+              <div x-data="addressSuggest" class="relative flex flex-col gap-1.5" @click.outside="open = false">
+                <label for="crm-addr" class="text-[0.75rem]">Адрес или пункт выдачи</label>
+                <div class="relative">
+                  <input id="crm-addr" type="text" x-model="form.address" @input="onInput()" @keydown="key($event)" @focus="open = items.length > 0"
+                         class="crm-field w-full pr-9" placeholder="Улица, дом / ПВЗ" autocomplete="off"
+                         role="combobox" aria-autocomplete="list" aria-controls="crm-addr-list" :aria-expanded="open" />
+                  <span x-show="loading" x-cloak class="spinner absolute right-3 top-1/2 size-4 -translate-y-1/2" aria-hidden="true"></span>
+                  <span x-show="form.lat != null && !loading" x-cloak class="absolute right-3 top-1/2 -translate-y-1/2 text-brand-gold" title="Точка 2ГИС выбрана">
+                    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+                  </span>
+                </div>
+                <ul id="crm-addr-list" x-show="open" x-cloak role="listbox" class="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-lift">
+                  <template x-for="(s, i) in items" :key="i">
+                    <li role="option" :aria-selected="active === i" @mousedown.prevent="pick(i)" @mouseenter="active = i"
+                        class="cursor-pointer rounded-control px-3 py-2 text-[0.8125rem]" :class="active === i && 'bg-brand-gold-soft'">
+                      <span class="block" x-text="s.address"></span>
+                      <span class="block truncate text-[0.6875rem] text-ink-muted" x-text="s.subtitle" x-show="s.subtitle"></span>
+                    </li>
+                  </template>
+                </ul>
+                <a x-show="searchUrl" x-cloak :href="searchUrl" target="_blank" rel="noopener" class="w-fit text-[0.6875rem] text-ink-muted underline-offset-4 hover:underline">Проверить на карте 2ГИС</a>
+              </div>
               <label class="flex flex-col gap-1.5">
                 <span class="text-[0.75rem]">Стоимость доставки, ₸</span>
                 <input type="text" inputmode="decimal" x-model="form.delivery" class="crm-field" :class="errors.delivery && 'is-invalid'" placeholder="1200" />
