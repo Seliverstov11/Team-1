@@ -64,6 +64,55 @@ pub fn order_route(lat: Option<f64>, lon: Option<f64>, city: Option<&str>, addre
     }
 }
 
+/// Точка по тексту адреса — 2ГИС Geocoder (тот же ключ DGIS_API_KEY).
+/// Нужна, когда адрес набрали без подсказки: менеджер из WhatsApp или покупатель.
+pub async fn geocode(city: Option<&str>, address: &str) -> Option<(f64, f64)> {
+    let cfg = crate::config::get();
+    let key = cfg.dgis_api_key.as_deref()?;
+    let city = city.map(str::trim).filter(|c| !c.is_empty()).unwrap_or(CITY);
+    let q = format!("{city}, {}", address.trim());
+    let location = format!("{SHOP_LON},{SHOP_LAT}");
+    let res = reqwest::Client::new()
+        .get(format!("{}/3.0/items/geocode", cfg.dgis_api_base))
+        .query(&[("q", q.as_str()), ("key", key), ("location", location.as_str()), ("fields", "items.point"), ("locale", "ru_KZ")])
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    let v: Value = res.json().await.ok()?;
+    parse_suggestions(&v).into_iter().find_map(|s| s.lat.zip(s.lon))
+}
+
+/// Найти точку доставки заказа в фоне и сохранить, если её ещё нет и адрес тот же.
+/// Без ключа 2ГИС ничего не делает; ссылка «Маршрут» тогда ищет по адресу.
+pub fn geocode_order_later(db: &Db, order_id: &str, city: Option<String>, address: String) {
+    if crate::config::get().dgis_api_key.is_none() || address.trim().is_empty() || address == "Уточнить у клиента" {
+        return;
+    }
+    let (db, id) = (db.clone(), order_id.to_string());
+    tokio::spawn(async move {
+        let Some((lat, lon)) = geocode(city.as_deref(), &address).await else {
+            tracing::debug!("2ГИС: точка для заказа {id} не найдена");
+            return;
+        };
+        let res = match db.connect() {
+            Ok(conn) => conn
+                .execute(
+                    "UPDATE orders SET delivery_lat = ?1, delivery_lon = ?2
+                      WHERE id = ?3 AND delivery_lat IS NULL AND delivery_method != 'pickup' AND delivery_address = ?4",
+                    libsql::params![lat, lon, id.clone(), address],
+                )
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(e) = res {
+            tracing::warn!("2ГИС: точку заказа {id} не сохранили: {e}");
+        }
+    });
+}
+
 pub fn router() -> Router<Db> {
     Router::new().route("/config", get(config)).route("/suggest", get(suggest))
 }

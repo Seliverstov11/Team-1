@@ -478,7 +478,15 @@ async fn list_orders(
 async fn get_order(actor: MaybeActor, State(db): State<Db>, Path(id): Path<String>) -> ApiResult<Json<OrderDetail>> {
     let conn = db.connect()?;
     if let Some(s) = actor.staff() {
-        return Ok(Json(detail(&conn, &id, Some(s)).await?));
+        let d = detail(&conn, &id, Some(s)).await?;
+        // Старый заказ или адрес без подсказки — найти точку в фоне, к следующему открытию будет карта.
+        let o = &d.order;
+        if o.delivery_lat.is_none() && o.delivery_method != "pickup"
+            && let Some(a) = &o.delivery_address
+        {
+            crate::geo::geocode_order_later(&db, &id, o.city.clone(), a.clone());
+        }
+        return Ok(Json(d));
     }
     let Some(c) = actor.customer() else {
         return Err(ApiError::Unauthorized("нужен вход".into()));
@@ -685,6 +693,11 @@ async fn create_order(actor: MaybeActor, State(db): State<Db>, Json(body): Json<
 
     let d = detail(&conn, &order_id, staff.as_ref()).await?;
     crate::notify::order_created(&db, &d);
+    if point.is_none() && d.order.delivery_method != "pickup"
+        && let Some(a) = &d.order.delivery_address
+    {
+        crate::geo::geocode_order_later(&db, &order_id, d.order.city.clone(), a.clone());
+    }
     Ok(Json(d))
 }
 
@@ -842,7 +855,17 @@ async fn update_order(
         change_status(&tx, &cur, to, b.cancelled_reason.clone(), &staff, &ts).await?;
     }
     tx.commit().await?;
-    Ok(Json(detail(&conn, &id, Some(&staff)).await?))
+    let d = detail(&conn, &id, Some(&staff)).await?;
+    // Менеджер набрал адрес без подсказки — точку найдёт 2ГИС.
+    if b.delivery_address.is_some() || b.delivery_method.is_some() {
+        let o = &d.order;
+        if o.delivery_lat.is_none() && o.delivery_method != "pickup"
+            && let Some(a) = &o.delivery_address
+        {
+            crate::geo::geocode_order_later(&db, &id, o.city.clone(), a.clone());
+        }
+    }
+    Ok(Json(d))
 }
 
 async fn change_status(

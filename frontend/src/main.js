@@ -9,7 +9,7 @@ import { DELIVERY, FLOW, PAYMENT, STATUSES, paymentKey } from './orders.js'
 import { fmt, formatPhone, isPhone, persisted, save, initPageProgress } from './util.js'
 import { passwordProblems, passwordStrength } from './password.js'
 import { orderNextStep, shopInfo } from './shop-info.js'
-import { registerDgis } from './dgis.js'
+import { orderRouteUrl, registerDgis } from './dgis.js'
 
 const params = new URLSearchParams(location.search)
 
@@ -93,7 +93,7 @@ document.addEventListener('alpine:init', () => {
 
   Alpine.store('fmt', { ...fmt, phone: formatPhone, money: formatTiyn, qty: formatQty, tiyn })
   // Контакты магазина и «что сейчас с заказом» (src/shop-info.js)
-  Alpine.store('contacts', Object.assign(shopInfo, { next: orderNextStep }))
+  Alpine.store('contacts', Object.assign(shopInfo, { next: orderNextStep, orderRoute: o => orderRouteUrl(o) }))
 
   matchMedia('(min-width: 64rem)').addEventListener('change', e => e.matches && Alpine.store('ui').closeDrawer())
 
