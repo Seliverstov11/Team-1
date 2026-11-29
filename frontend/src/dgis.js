@@ -153,6 +153,8 @@ export function registerDgis(Alpine) {
       else if (e.key === 'Escape') { this.open = false }
     },
     async showPoint(s) {
+      // Мини-карта есть только там, где под неё есть место (оформление на сайте), в форме CRM — нет
+      if (!this.$refs.map) return
       try {
         const { DG } = await loadDG()
         if (!this.map) {
