@@ -59,6 +59,17 @@ export const startOfDay = (d = new Date()) => { const x = new Date(d); x.setHour
 export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 export const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime()
 
+// Переходы между страницами (@view-transition): если браузер пропустил анимацию (страница не успела,
+// вкладка в фоне), Chrome отклоняет её промисы и пишет «Uncaught (in promise) InvalidStateError».
+// Переход при этом проходит как обычно — гасим только шум в консоли.
+const quietTransition = e => {
+  const vt = e.viewTransition
+  if (!vt) return
+  for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) p?.catch(() => {})
+}
+window.addEventListener('pageswap', quietTransition)
+window.addEventListener('pagereveal', quietTransition)
+
 export function initPageProgress() {
   let bar = document.getElementById('page-progress')
   if (!bar) {
