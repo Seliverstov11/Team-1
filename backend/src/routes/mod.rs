@@ -7,6 +7,7 @@ pub mod me;
 pub mod orders;
 pub mod restock;
 pub mod support;
+pub mod photos;
 pub mod warehouse;
 
 use axum::Router;
@@ -20,7 +21,7 @@ use crate::{
 pub fn router() -> Router<Db> {
     Router::new()
         .nest("/auth", crate::auth::router())
-        .nest("/catalog", catalog::router())
+        .nest("/catalog", catalog::router().merge(photos::router()))
         .nest("/orders", orders::router())
         .nest("/warehouse", warehouse::router())
         .nest("/clients", clients::router())
