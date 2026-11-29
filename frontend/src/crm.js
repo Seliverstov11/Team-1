@@ -14,7 +14,7 @@ import {
   paymentKey,
 } from './orders.js'
 import { passwordProblems } from './password.js'
-import { dgisSearchUrl } from './dgis.js'
+import { orderRouteUrl, registerDgis } from './dgis.js'
 import { fmt, formatPhone, isPhone, persisted, phoneDigits, save, initPageProgress } from './util.js'
 
 const params = new URLSearchParams(location.search)
@@ -343,7 +343,7 @@ document.addEventListener('alpine:init', () => {
       await api.logout()
       location.href = '/crm/login.html'
     },
-    dgisUrl: (city, address) => dgisSearchUrl(city, address),
+    routeUrl: o => orderRouteUrl(o),
     employee(id) { return this.employees.find(e => e.id === id) },
     employeeName(id) { return id ? this.employee(id)?.name ?? id : 'не назначен' },
     get assignees() { return this.employees.filter(e => e.is_active !== false && OFFICE.includes(e.role)) },
@@ -686,7 +686,7 @@ document.addEventListener('alpine:init', () => {
 
   // ---------------------------------------------------------------- новый заказ (звонок, WhatsApp, Instagram)
   Alpine.data('newOrder', () => ({
-    form: { phone: '', name: '', channel: 'whatsapp', city: 'Астана', delivery_method: 'pickup', address: '', delivery: '', note: '', urgent: false },
+    form: { phone: '', name: '', channel: 'whatsapp', city: 'Щучинск', delivery_method: 'pickup', address: '', lat: null, lon: null, delivery: '', note: '', urgent: false },
     client: null,   // найденная карточка клиента — заказ пойдёт с его персональными ценами
     lines: [],      // { productId, qty }
     add: '',
@@ -752,6 +752,9 @@ document.addEventListener('alpine:init', () => {
           city: this.form.city.trim() || null,
           delivery_method: this.form.delivery_method,
           delivery_address: this.form.delivery_method === 'pickup' ? null : this.form.address.trim() || null,
+          // Точка из подсказки 2ГИС — «Маршрут в 2ГИС» у менеджера и курьера ведёт ровно сюда
+          delivery_lat: this.form.delivery_method === 'pickup' ? null : this.form.lat,
+          delivery_lon: this.form.delivery_method === 'pickup' ? null : this.form.lon,
           delivery: this.form.delivery_method === 'pickup' ? null : tiynToString(this.deliveryTiyn),
           is_urgent: this.form.urgent || undefined,
           assigned_to: crm.role === 'manager' ? crm.user.id : undefined,
@@ -1591,6 +1594,8 @@ document.addEventListener('alpine:init', () => {
 })
 
 window.bl = { retail, groupOfCategory, groupMedia: id => groupOfCategory(id).media, formatQty, milli }
+
+registerDgis(Alpine)
 
 window.Alpine = Alpine
 Alpine.start()

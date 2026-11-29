@@ -48,7 +48,7 @@ document.addEventListener('alpine:init', () => {
 
   Alpine.store('ui', {
     page: document.body.dataset.page ?? '',
-    // Сотрудник открыл сайт из CRM — показываем «← В CRM», чтобы было понятно, как вернуться
+    // Сотрудник открыл сайт из CRM (вошёл в CRM в этом браузере)
     staff: (() => {
       // сессия CRM хранится отдельно от покупательской (api.js: bakeloom.crm.session)
       try {
@@ -816,7 +816,7 @@ document.addEventListener('alpine:init', () => {
 
   // ---------------------------------------------------------------- оформление
   Alpine.data('checkoutPage', () => ({
-    form: { name: '', phone: '', delivery_method: 'pickup', city: 'Астана', address: '', comment: '' },
+    form: { name: '', phone: '', delivery_method: 'pickup', city: 'Щучинск', address: '', comment: '', lat: null, lon: null },
     errors: {},
     touched: false,
     sending: false,
@@ -832,7 +832,7 @@ document.addEventListener('alpine:init', () => {
       if (me.city) this.form.city = me.city
       if (me.address && !this.form.address) this.form.address = me.address
     },
-    // Астана — 1 200 ₸, межгород — 2 500 ₸ (ТЗ), самовывоз — бесплатно
+    // Щучинск — 1 200 ₸, межгород — 2 500 ₸, самовывоз — бесплатно
     get deliveryTiyn() { return deliveryCost(this.form.delivery_method, this.form.city) },
 
     validate() {
@@ -866,6 +866,9 @@ document.addEventListener('alpine:init', () => {
           city: this.form.city.trim() || null,
           delivery_method: this.form.delivery_method,
           delivery_address: this.form.delivery_method === 'pickup' ? null : this.form.address.trim(),
+          // Точка из подсказки 2ГИС — «Маршрут в 2ГИС» у менеджера и курьера ведёт ровно сюда
+          delivery_lat: this.form.delivery_method === 'pickup' ? null : this.form.lat,
+          delivery_lon: this.form.delivery_method === 'pickup' ? null : this.form.lon,
           delivery: this.form.delivery_method === 'pickup' ? null : tiynToString(this.deliveryTiyn),
           note: this.form.comment.trim() || null,
           items: lines.map(l => ({ product_id: l.product.id, quantity: qtyToString(l.qty) })),

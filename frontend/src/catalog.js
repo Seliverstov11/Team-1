@@ -54,12 +54,13 @@ export const retail = p => tiyn(p.personal_price ?? p.price)
 export const isPersonal = p => Boolean(p?.personal_price) && tiyn(p.personal_price) !== tiyn(p.price)
 export const lineSum = (p, qty) => lineTotal(retail(p), qty * 1000)
 
-// Доставка с сайта: Астана — 1 200 ₸, межгород — 2 500 ₸, самовывоз бесплатно
-// Как на сервере (backend site_delivery): курьер по Астане 1 200 ₸ (город не указан — тоже Астана),
-// любая другая доставка — 2 500 ₸, самовывоз бесплатно. Итог заказа всё равно считает сервер
-export const isAstana = city => { const c = String(city ?? '').trim().toLowerCase(); return !c || c.includes('астана') || c.includes('astana') }
+// Доставка с сайта — как на сервере (backend site_delivery): курьер по Щучинску 1 200 ₸
+// (город не указан — тоже Щучинск), любая другая доставка — 2 500 ₸, самовывоз бесплатно.
+// Итог заказа всё равно считает сервер
+export const SHOP_CITY = 'Щучинск'
+export const isLocalCity = city => { const c = String(city ?? '').trim().toLowerCase(); return !c || c.includes('щучинск') || c.includes('shchuchinsk') || c.includes('shuchinsk') }
 export const deliveryCost = (method, city) =>
-  method === 'pickup' ? 0 : method === 'courier' && isAstana(city) ? 120000 : 250000
+  method === 'pickup' ? 0 : method === 'courier' && isLocalCity(city) ? 120000 : 250000
 
 // Подпись фасовки; у одиночных товаров она дублирует размер из характеристик — тогда не нужна
 export const variantLabel = p => p.variant_name || p.unit

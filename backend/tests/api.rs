@@ -77,7 +77,7 @@ impl T {
                 "/api/orders",
                 None,
                 json!({ "client_name": "Тест Покупатель", "client_phone": "+7 701 555 00 11",
-                        "delivery_method": "courier", "city": "Астана", "delivery_address": "ул. Тестовая, 1",
+                        "delivery_method": "courier", "city": "Щучинск", "delivery_address": "ул. Тестовая, 1",
                         "delivery": "1200", "items": [{ "product_id": product, "quantity": qty }] }),
             )
             .await;
@@ -693,4 +693,41 @@ async fn фото_без_ключей_отвечает_503_остальное_р
 
     let (s, _) = t.get(&format!("/api/catalog/products/{id}"), None).await;
     assert_eq!(s, StatusCode::OK, "каталог работает без ключей");
+}
+
+#[tokio::test]
+async fn точка_доставки_2гис_сохраняется_и_сбрасывается() {
+    let t = setup().await;
+    let pid = t.product().await;
+    let body = |lat: Value, lon: Value| {
+        json!({ "client_name": "Гость", "client_phone": "+77015550001", "delivery_method": "courier",
+                "city": "Щучинск", "delivery_address": "улица Абылай хана, 50",
+                "delivery_lat": lat, "delivery_lon": lon, "items": [{ "product_id": pid, "quantity": "1" }] })
+    };
+    // Точка из подсказки сохраняется, тариф — по Щучинску.
+    let (s, o) = t.post("/api/orders", None, body(json!(52.937183), json!(70.203691))).await;
+    assert_eq!(s, StatusCode::OK, "{o}");
+    assert_eq!(o["delivery_lat"], 52.937183);
+    assert_eq!(o["delivery_lon"], 70.203691);
+    assert_eq!(o["delivery"], "1200.00");
+    let id = o["id"].as_str().unwrap().to_string();
+
+    // Одна координата или чушь — 400.
+    let (s, _) = t.post("/api/orders", None, body(json!(52.9), Value::Null)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = t.post("/api/orders", None, body(json!(152.9), json!(70.2))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // Менеджер меняет адрес без точки — старая точка сбрасывается; с новой точкой — сохраняется.
+    let dana = t.login("dana").await;
+    let (s, v) = t.patch(&format!("/api/orders/{id}"), Some(&dana), json!({ "delivery_address": "Ленина, 1" })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["delivery_lat"].is_null() && v["delivery_lon"].is_null(), "{v}");
+    let (_, v) = t
+        .patch(&format!("/api/orders/{id}"), Some(&dana), json!({ "delivery_address": "Ленина, 3", "delivery_lat": 52.94, "delivery_lon": 70.19 }))
+        .await;
+    assert_eq!(v["delivery_lat"], 52.94);
+    // Самовывоз — без точки.
+    let (_, v) = t.patch(&format!("/api/orders/{id}"), Some(&dana), json!({ "delivery_method": "pickup" })).await;
+    assert!(v["delivery_lat"].is_null(), "{v}");
 }

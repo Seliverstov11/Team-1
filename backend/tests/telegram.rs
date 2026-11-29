@@ -160,7 +160,8 @@ async fn бот_заказы_статусы_и_поддержка() {
     let (s, o) = t
         .call(Method::POST, "/api/orders", None, Some(json!({
             "client_name": "Тест Покупатель", "client_phone": "+7 701 555 00 11", "delivery_method": "courier",
-            "city": "Астана", "delivery_address": "Кенесары, 40", "items": [{ "product_id": product, "quantity": "2" }] })))
+            "city": "Щучинск", "delivery_address": "улица Абылай хана, 50", "delivery_lat": 52.937183, "delivery_lon": 70.203691,
+            "items": [{ "product_id": product, "quantity": "2" }] })))
         .await;
     assert_eq!(s, StatusCode::OK, "{o}");
     let id = o["id"].as_str().unwrap().to_string();
@@ -169,7 +170,7 @@ async fn бот_заказы_статусы_и_поддержка() {
     assert_eq!(note["chat_id"], CHAT.to_string());
     let kb = note["reply_markup"]["inline_keyboard"].to_string();
     assert!(kb.contains(&format!("st:{id}:confirmed")) && kb.contains(&format!("st:{id}:cancelled")), "{kb}");
-    assert!(kb.contains("https://2gis.kz/astana/search/"), "{kb}");
+    assert!(kb.contains("https://2gis.kz/directions/points/%7C70.203691%2C52.937183"), "маршрут ровно в точку: {kb}");
     assert!(kb.contains(&format!("https://bakeloom.example/crm/order.html?id={id}")), "{kb}");
     // Ждём, пока фоновая задача запомнит сообщение.
     let mut notice_id = 0;

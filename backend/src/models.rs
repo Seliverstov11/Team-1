@@ -215,6 +215,8 @@ pub struct OrderRow {
     pub city: Option<String>,
     pub delivery_method: String,
     pub delivery_address: Option<String>,
+    pub delivery_lat: Option<f64>,
+    pub delivery_lon: Option<f64>,
     pub payment_method: String,
     pub payment_status: String,
     pub is_urgent: i64,
@@ -232,7 +234,7 @@ pub struct OrderRow {
 /// Колонки заказа с именем ответственного менеджера (ФТ-М-08).
 pub const ORDER_COLS: &str = "o.id, o.order_no, o.client_id, o.client_name, o.client_phone,
      o.status, o.items_tiyn, o.delivery_tiyn, o.total_tiyn, o.paid_tiyn, o.channel, o.city,
-     o.delivery_method, o.delivery_address, o.payment_method, o.payment_status,
+     o.delivery_method, o.delivery_address, o.delivery_lat, o.delivery_lon, o.payment_method, o.payment_status,
      o.is_urgent, o.is_problem, o.problem_note, o.note, o.source, o.assigned_to,
      e.name AS assigned_name, o.cancelled_reason, o.created_at, o.updated_at";
 
@@ -267,6 +269,9 @@ pub struct OrderView {
     pub city: Option<String>,
     pub delivery_method: String,
     pub delivery_address: Option<String>,
+    /// Точка доставки из подсказки 2ГИС; null — маршрут ищется по адресу.
+    pub delivery_lat: Option<f64>,
+    pub delivery_lon: Option<f64>,
     pub is_urgent: bool,
     /// Сбой на этапе, например нехватка при сборке (ФТ-З-08).
     pub is_problem: bool,
@@ -306,6 +311,8 @@ impl From<OrderRow> for OrderView {
             city: r.city,
             delivery_method: r.delivery_method,
             delivery_address: r.delivery_address,
+            delivery_lat: r.delivery_lat,
+            delivery_lon: r.delivery_lon,
             is_urgent: r.is_urgent != 0,
             is_problem: r.is_problem != 0,
             problem_note: r.problem_note,
@@ -483,6 +490,9 @@ pub struct CreateOrder {
     pub delivery_method: Option<String>,
     /// Для доставки обязателен (ФТ-О-02).
     pub delivery_address: Option<String>,
+    /// Точка из подсказки 2ГИС — обе координаты или ни одной.
+    pub delivery_lat: Option<f64>,
+    pub delivery_lon: Option<f64>,
     /// Стоимость доставки строкой: «1200.00».
     pub delivery: Option<String>,
     /// none | cash | kaspi_transfer. Онлайн-оплаты нет (ФТ-П-01).
@@ -517,6 +527,9 @@ pub struct UpdateOrder {
     pub city: Option<String>,
     pub delivery_method: Option<String>,
     pub delivery_address: Option<String>,
+    /// Точка из подсказки 2ГИС — обе координаты или ни одной.
+    pub delivery_lat: Option<f64>,
+    pub delivery_lon: Option<f64>,
     pub delivery: Option<String>,
 }
 
